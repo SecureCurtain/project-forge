@@ -1,0 +1,14 @@
+# Rust build artifacts
+/target/
+**/target/
+
+# Local runtime state & queues
+intake_queue.json
+projects.json
+project_tasks.json
+ROADMAP_*.md
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://tauri.app",
+  "productName": "Project Forge",
+  "version": "0.1.0",
+  "identifier": "com.projectforge.workstation",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Project Forge — Developer Workstation",
+        "width": 1240,
+        "height": 840,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'"
+    }
+  }
+}

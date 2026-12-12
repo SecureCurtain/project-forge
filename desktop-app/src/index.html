@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Project Forge — Workstation</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0b1120; color: #e2e8f0; margin: 0; padding: 1.5rem; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; max-width: 1360px; margin: 0 auto; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 1.25rem; }
+    h1 { margin: 0 0 1rem 0; font-size: 1.4rem; color: #38bdf8; }
+    h2 { margin-top: 0; font-size: 1.1rem; border-bottom: 1px solid #334155; padding-bottom: 0.5rem; }
+    label { display: block; font-size: 0.85rem; color: #94a3b8; margin: 0.75rem 0 0.25rem; }
+    input, select, textarea { width: 100%; box-sizing: border-box; background: #0f172a; border: 1px solid #475569; color: #f8fafc; padding: 0.55rem; border-radius: 6px; }
+    button { background: #0284c7; color: #fff; border: none; padding: 0.6rem 1rem; border-radius: 6px; font-weight: 600; cursor: pointer; margin-top: 1rem; }
+    button:hover { background: #0369a1; }
+    .rule-box { background: #0f172a; border-left: 3px solid #f59e0b; padding: 0.75rem; margin-top: 0.75rem; font-size: 0.85rem; border-radius: 4px; }
+    .lock-pill { display: inline-block; background: #334155; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem; margin: 0.2rem 0.2rem 0 0; }
+    .addon-group { background: #0f172a; padding: 0.65rem; border-radius: 6px; margin-top: 0.5rem; }
+    .ticket { background: #0f172a; border: 1px solid #334155; padding: 0.85rem; border-radius: 6px; margin-bottom: 0.75rem; }
+    .alert { background: #7f1d1d; border: 1px solid #ef4444; color: #fecaca; padding: 0.75rem; border-radius: 6px; margin-bottom: 1rem; display: none; }
+    .ok-msg { color: #34d399; font-size: 0.85rem; margin-top: 0.5rem; }
+    .err-msg { color: #f87171; font-size: 0.85rem; margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <div style="max-width:1360px; margin:0 auto;">
+    <h1>Project Forge — Cross-Platform Developer Workstation</h1>
+    <div id="tamperAlert" class="alert"></div>
+  </div>
+
+  <div class="grid">
+    <!-- LEFT COLUMN: Cascading Framework Composer -->
+    <div class="card">
+      <h2>1. Framework &amp; Methodology Composer</h2>
+      <label>Project Name</label>
+      <input type="text" id="projName" placeholder="e.g., Core Billing Engine v2" />
+
+      <label>Main Framework Category</label>
+      <select id="mainCategory" onchange="populateSubtypes()"></select>
+
+      <label>Framework Subtype</label>
+      <select id="subType" onchange="renderSubtypeRules()"></select>
+
+      <div id="ruleDisplay" class="rule-box"></div>
+
+      <label>Organizational Matrix Wrapper (Optional)</label>
+      <select id="matrixWrapper">
+        <option value="">None (Standard Execution Only)</option>
+      </select>
+
+      <label>Compatible Piecemeal Add-Ons (XP, Kanban, Lean, DA, etc.)</label>
+      <div id="addonsContainer"></div>
+
+      <button onclick="createProject()">Create Cryptographically Signed Project</button>
+      <div id="composeStatus"></div>
+
+      <h2 style="margin-top:1.5rem;">Active Projects</h2>
+      <div id="projectList"></div>
+    </div>
+
+        <!-- RIGHT COLUMN: Shareholder Triage Queue -->
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 style="border:none; margin:0;">2. Shareholder Ticket Triage Inbox</h2>
+        <button style="margin:0; padding:0.4rem 0.75rem;" onclick="refreshTickets()">Refresh &amp; Verify Chain</button>
+      </div>
+      <p style="font-size:0.8rem; color:#94a3b8;">Incoming ideas from the LAN/VPN portal are hash-chained and isolated from core config.</p>
+      <div id="ticketQueue"></div>
+    </div>
+  </div>
+
+  <script>
+    const { invoke } = window.__TAURI__.core;
+    let allFrameworks = [];
+
+    const CATEGORY_LABELS = {
+      WaterfallAndSequential: "1. Waterfall & Sequential",
+      AgileAndIterative: "2. Agile & Iterative",
+      ScaledAgileAndEnterprise: "3. Scaled Agile & Enterprise",
+      LeanAndContinuousFlow: "4. Lean & Continuous Flow",
+      HybridFrameworks: "5. Hybrid Frameworks",
+      ProductAndDesignStandards: "6. Product & Design Standards"
+    };
+
+    async function init() {
+      allFrameworks = await invoke('fetch_frameworks');
+
+      const catSelect = document.getElementById('mainCategory');
+      Object.entries(CATEGORY_LABELS).forEach(([key, label]) => {
+        const opt = document.createElement('option');
+        opt.value = key;
+        opt.textContent = label;
+        catSelect.appendChild(opt);
+      });
+
+      const matrixSelect = document.getElementById('matrixWrapper');
+      allFrameworks
+        .filter(f => f.composition_rule === 'OrthogonalMatrixWrapper')
+        .forEach(m => {
+          const opt = document.createElement('option');
+          opt.value = m.id;
+          opt.textContent = `${m.name} (${m.curator})`;
+          matrixSelect.appendChild(opt);
+        });
+
+      renderPiecemealAddons();
+      populateSubtypes();
+      await loadProjects();
+      await refreshTickets();
+    }
+
+    function populateSubtypes() {
+      const cat = document.getElementById('mainCategory').value;
+      const subSelect = document.getElementById('subType');
+      subSelect.innerHTML = '';
+
+      allFrameworks
+        .filter(f => f.category === cat)
+        .forEach(f => {
+          const opt = document.createElement('option');
+          opt.value = f.id;
+          opt.textContent = f.name;
+          subSelect.appendChild(opt);
+        });
+
+      renderSubtypeRules();
+    }
+
+    function renderSubtypeRules() {
+      const id = document.getElementById('subType').value;
+      const fw = allFrameworks.find(f => f.id === id);
+      if (!fw) return;
+
+      const locks = fw.locked_core_elements.length
+        ? fw.locked_core_elements.map(e => `<span class="lock-pill">🔒 ${e}</span>`).join('')
+        : '<span class="lock-pill">Flexible / No Locked Elements</span>';
+
+      document.getElementById('ruleDisplay').innerHTML = `
+        <strong>Curator:</strong> ${fw.curator}<br/>
+        <strong>Rule (${fw.composition_rule}):</strong> ${fw.rule_explanation}<br/>
+        <div style="margin-top:0.4rem;">${locks}</div>
+      `;
+    }
+
+    function renderPiecemealAddons() {
+      const container = document.getElementById('addonsContainer');
+      const addonSources = allFrameworks.filter(
+        f => (f.composition_rule === 'PiecemealAddon' || f.composition_rule === 'TailorableHybrid') && f.optional_modules.length > 0
+      );
+
+      container.innerHTML = addonSources.map(src => `
+        <div class="addon-group">
+          <strong style="font-size:0.85rem; color:#38bdf8;">${src.name}</strong>
+          <div style="display:flex; flex-wrap:wrap; gap:0.6rem; margin-top:0.35rem;">
+            ${src.optional_modules.map(mod => `
+              <label style="display:inline-flex; align-items:center; gap:0.3rem; margin:0; font-size:0.8rem; color:#cbd5e1;">
+                <input type="checkbox" class="addon-chk" data-fw="${src.id}" value="${mod}" style="width:auto;" />
+                ${mod}
+              </label>
+            `).join('')}
+          </div>
+        </div>
+      `).join('');
+    }
+
+        async function createProject() {
+      const statusEl = document.getElementById('composeStatus');
+      const name = document.getElementById('projName').value;
+      const primaryId = document.getElementById('subType').value;
+      const matrixVal = document.getElementById('matrixWrapper').value;
+
+      const grouped = {};
+      document.querySelectorAll('.addon-chk:checked').forEach(chk => {
+        const fwId = chk.dataset.fw;
+        if (!grouped[fwId]) grouped[fwId] = [];
+        grouped[fwId].push(chk.value);
+      });
+
+      const addons = Object.entries(grouped).map(([source_framework_id, selected_modules]) => ({
+        source_framework_id,
+        selected_modules
+      }));
+
+      try {
+        const proj = await invoke('compose_project', {
+          name,
+          primaryFrameworkId: primaryId,
+          matrixWrapperId: matrixVal || null,
+          attachedAddons: addons
+        });
+        statusEl.className = 'ok-msg';
+        statusEl.textContent = `Saved "${proj.name}" [SHA256: ${proj.record_hash.slice(0, 14)}...]`;
+        document.getElementById('projName').value = '';
+        await loadProjects();
+      } catch (err) {
+        statusEl.className = 'err-msg';
+        statusEl.textContent = err;
+      }
+    }
+
+    async function loadProjects() {
+      const list = await invoke('list_projects');
+      const el = document.getElementById('projectList');
+      el.innerHTML = list.length === 0
+        ? '<p style="font-size:0.85rem; color:#64748b;">No projects configured yet.</p>'
+        : list.map(p => `
+            <div class="ticket">
+              <strong>${p.name}</strong> — Primary: <code>${p.primary_framework_id}</code>
+              ${p.matrix_wrapper_id ? ` | Matrix: <code>${p.matrix_wrapper_id}</code>` : ''}
+              <div style="font-size:0.75rem; color:#64748b; margin-top:0.25rem;">Hash: ${p.record_hash.slice(0, 24)}...</div>
+            </div>
+          `).join('');
+    }
+
+    async function refreshTickets() {
+      const report = await invoke('load_and_verify_tickets');
+      const alertBox = document.getElementById('tamperAlert');
+      if (report.tamper_detected) {
+        alertBox.style.display = 'block';
+        alertBox.textContent = report.tamper_message;
+      } else {
+        alertBox.style.display = 'none';
+      }
+
+      const qEl = document.getElementById('ticketQueue');
+      if (report.tickets.length === 0) {
+        qEl.innerHTML = '<p style="font-size:0.85rem; color:#64748b;">No shareholder tickets in intake_queue.json yet.</p>';
+        return;
+      }
+
+      qEl.innerHTML = report.tickets.map(t => `
+        <div class="ticket">
+          <div style="display:flex; justify-content:space-between;">
+            <strong>${t.ticket_id}: ${t.title}</strong>
+            <span style="font-size:0.75rem; color:#38bdf8;">${t.status}</span>
+          </div>
+          <p style="font-size:0.8rem; color:#94a3b8; margin:0.25rem 0;">From: ${t.submitter_name} (${t.submitter_role})</p>
+          <p style="font-size:0.85rem; margin:0.5rem 0;">${t.description}</p>
+          <div style="display:flex; gap:0.5rem; margin-top:0.5rem;">
+            <select id="status-${t.ticket_id}" style="width:auto;">
+              <option value="PendingReview" ${t.status==='PendingReview'?'selected':''}>Pending Review</option>
+              <option value="UnderEvaluation" ${t.status==='UnderEvaluation'?'selected':''}>Under Evaluation</option>
+              <option value="ApprovedForBacklog" ${t.status==='ApprovedForBacklog'?'selected':''}>Approve for Backlog</option>
+              <option value="PromotedToRoadmap" ${t.status==='PromotedToRoadmap'?'selected':''}>Promote to Roadmap</option>
+              <option value="Declined" ${t.status==='Declined'?'selected':''}>Decline</option>
+            </select>
+            <input type="text" id="note-${t.ticket_id}" placeholder="Public developer reply..." value="${t.developer_public_note || ''}" />
+            <button style="margin:0; padding:0.45rem 0.75rem;" onclick="saveTriage('${t.ticket_id}')">Update</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function saveTriage(ticketId) {
+      const newStatus = document.getElementById(`status-${ticketId}`).value;
+      const publicNote = document.getElementById(`note-${ticketId}`).value;
+      await invoke('triage_ticket', { ticketId, newStatus, publicNote });
+      await refreshTickets();
+    }
+
+    init();
+  </script>
+</body>
+</html>

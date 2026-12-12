@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project Forge — Shareholder Intake & Ticket Portal</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 2rem; }
+    .container { max-width: 820px; margin: 0 auto; }
+    header { border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 2rem; }
+    .badge { display: inline-block; background: #1e293b; border: 1px solid #38bdf8; color: #38bdf8; padding: 0.25rem 0.6rem; border-radius: 999px; font-size: 0.75rem; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 1.5rem; margin-bottom: 1.5rem; }
+    h1, h2 { margin-top: 0; }
+    label { display: block; font-size: 0.875rem; margin-bottom: 0.35rem; color: #94a3b8; }
+    input, textarea, select { width: 100%; box-sizing: border-box; background: #0f172a; border: 1px solid #475569; color: #f8fafc; padding: 0.65rem; border-radius: 6px; margin-bottom: 1rem; font-family: inherit; }
+    button { background: #0284c7; color: #fff; border: none; padding: 0.7rem 1.25rem; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    button:hover { background: #0369a1; }
+    .notice { padding: 0.85rem; border-radius: 6px; margin-top: 1rem; display: none; }
+    .notice.ok { background: #064e3b; border: 1px solid #10b981; color: #a7f3d0; display: block; }
+    .notice.err { background: #7f1d1d; border: 1px solid #ef4444; color: #fecaca; display: block; }
+    .query-item { background: #0f172a; border-left: 3px solid #38bdf8; padding: 0.75rem 1rem; margin-top: 0.75rem; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <span class="badge">ISOLATED LAN / VPN INTAKE PORTAL • READ-ONLY CORE BOUNDARY</span>
+      <h1>Shareholder Idea &amp; Ticket Portal</h1>
+      <p style="color:#94a3b8; margin:0;">Submit new project ideas or check status on existing tickets. Submissions enter a cryptographically signed review queue.</p>
+    </header>
+
+    <div class="card">
+      <h2>1. Submit New Idea or Backlog Item</h2>
+      <form id="newTicketForm">
+        <label>Your Name</label>
+        <input type="text" id="submitterName" required placeholder="e.g., Jane Doe" />
+        <label>Role / Department</label>
+        <input type="text" id="submitterRole" required placeholder="e.g., Board Shareholder / Operations" />
+        <label>Idea / Backlog Title</label>
+        <input type="text" id="ticketTitle" required placeholder="Short summary of your idea or request" />
+        <label>Detailed Description</label>
+        <textarea id="ticketDesc" rows="4" required placeholder="Describe the business value, problem, or feature idea..."></textarea>
+        <button type="submit">Submit to Triage Queue</button>
+      </form>
+      <div id="submitNotice" class="notice"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. Lookup or Query Existing Ticket</h2>
+      <div style="display:flex; gap:0.75rem;">
+        <input type="text" id="lookupId" placeholder="Enter Ticket ID (e.g., TCK-8A4F12)" style="margin-bottom:0;" />
+        <button type="button" onclick="lookupTicket()">Search</button>
+      </div>
+      <div id="lookupNotice" class="notice"></div>
+
+      <div id="ticketDetails" style="display:none; margin-top:1.5rem; border-top:1px solid #334155; padding-top:1rem;">
+        <h3 id="viewTitle" style="margin-bottom:0.25rem;"></h3>
+        <p style="font-size:0.85rem; color:#38bdf8; margin-top:0;">Status: <strong id="viewStatus"></strong></p>
+        <p id="viewDesc" style="color:#cbd5e1;"></p>
+        <div id="viewDevNote" style="background:#0f172a; padding:0.75rem; border-radius:6px; margin-bottom:1rem; display:none;"></div>
+
+        <h4>Ticket Inquiry Thread</h4>
+        <div id="queryList"></div>
+
+        <form id="newQueryForm" style="margin-top:1rem;">
+          <label>Your Name</label>
+          <input type="text" id="inquirerName" required placeholder="Your name" />
+          <label>Ask a Question About This Ticket</label>
+          <textarea id="queryText" rows="2" required placeholder="Request status update or clarify details..."></textarea>
+          <button type="submit">Post Inquiry</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let activeTicketId = null;
+
+    document.getElementById('newTicketForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const notice = document.getElementById('submitNotice');
+      const res = await fetch('/api/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          submitter_name: document.getElementById('submitterName').value,
+          submitter_role: document.getElementById('submitterRole').value,
+          title: document.getElementById('ticketTitle').value,
+          description: document.getElementById('ticketDesc').value
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        notice.className = 'notice ok';
+        notice.innerHTML = `Submitted! Save your Ticket ID for future inquiries: <strong>${data.ticket_id}</strong>`;
+        e.target.reset();
+      } else {
+        notice.className = 'notice err';
+        notice.textContent = data.error || 'Submission failed.';
+      }
+    });
+
+    async function lookupTicket() {
+      const id = document.getElementById('lookupId').value.trim();
+      const notice = document.getElementById('lookupNotice');
+      const details = document.getElementById('ticketDetails');
+      if (!id) return;
+
+      const res = await fetch(`/api/tickets/${encodeURIComponent(id)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        details.style.display = 'none';
+        notice.className = 'notice err';
+        notice.textContent = data.error || 'Ticket not found.';
+        return;
+      }
+
+      notice.className = 'notice';
+      activeTicketId = data.ticket_id;
+      details.style.display = 'block';
+      document.getElementById('viewTitle').textContent = `${data.ticket_id}: ${data.title}`;
+      document.getElementById('viewStatus').textContent = data.status;
+      document.getElementById('viewDesc').textContent = data.description;
+
+      const noteBox = document.getElementById('viewDevNote');
+      if (data.developer_public_note) {
+        noteBox.style.display = 'block';
+        noteBox.innerHTML = `<strong>Developer Note:</strong> ${data.developer_public_note}`;
+      } else {
+        noteBox.style.display = 'none';
+      }
+
+      const qList = document.getElementById('queryList');
+      qList.innerHTML = data.queries.length === 0
+        ? '<p style="color:#64748b; font-size:0.875rem;">No inquiries posted yet.</p>'
+        : data.queries.map(q => `
+            <div class="query-item">
+              <strong>${q.inquirer_name}:</strong> ${q.question}
+              ${q.developer_reply ? `<div style="margin-top:0.4rem; color:#34d399;"><strong>Team Reply:</strong> ${q.developer_reply}</div>` : ''}
+            </div>
+          `).join('');
+    }
+
+    document.getElementById('newQueryForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!activeTicketId) return;
+      const res = await fetch(`/api/tickets/${encodeURIComponent(activeTicketId)}/queries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          inquirer_name: document.getElementById('inquirerName').value,
+          question: document.getElementById('queryText').value
+        })
+      });
+      if (res.ok) {
+        document.getElementById('queryText').value = '';
+        lookupTicket();
+      }
+    });
+  </script>
+</body>
+</html>

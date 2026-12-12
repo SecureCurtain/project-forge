@@ -1,0 +1,95 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum MainFrameworkCategory {
+    WaterfallAndSequential,
+    AgileAndIterative,
+    ScaledAgileAndEnterprise,
+    LeanAndContinuousFlow,
+    HybridFrameworks,
+    MatrixAndOrganizational,
+    ProductAndDesignStandards,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum CompositionRule {
+    /// Cannot remove core events/roles, but allows attaching Piecemeal Add-ons (e.g., Scrum, LeSS, Shape Up)
+    AtomicCombinable,
+    /// Can be broken apart and injected piecemeal into other frameworks (e.g., XP, Kanban, Lean, DA)
+    PiecemealAddon,
+    /// Body of knowledge meant to be customized and blended (e.g., PMBOK, PRINCE2, SAFe, Crystal)
+    TailorableHybrid,
+    /// Strict phase-gate sequence; only combines via macro-wrappers (e.g., Pure Waterfall, V-Model)
+    SequentialLocked,
+    /// Organizational authority layer that wraps around an execution framework (e.g., Weak/Balanced/Strong Matrix)
+    OrthogonalMatrixWrapper,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrameworkSubtype {
+    pub id: String,
+    pub category: MainFrameworkCategory,
+    pub name: String,
+    pub curator: String,
+    pub composition_rule: CompositionRule,
+    pub rule_explanation: String,
+    pub locked_core_elements: Vec<String>,
+    pub optional_modules: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectConfig {
+    pub id: Uuid,
+    pub name: String,
+    pub primary_framework_id: String,
+    pub matrix_wrapper_id: Option<String>,
+    pub attached_addons: Vec<AttachedAddon>,
+    pub created_at: DateTime<Utc>,
+    pub record_hash: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AttachedAddon {
+    pub source_framework_id: String,
+    pub selected_modules: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum TicketStatus {
+    PendingReview,
+    UnderEvaluation,
+    ApprovedForBacklog,
+    PromotedToRoadmap,
+    Declined,
+}
+
+/// Submitted via the isolated LAN/VPN Shareholder Portal (Append-only)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShareholderTicket {
+    pub ticket_id: String, // e.g., "TCK-8A4F12"
+    pub submitter_name: String,
+    pub submitter_role: String,
+    pub title: String,
+    pub description: String,
+    pub target_project_id: Option<Uuid>,
+    pub status: TicketStatus,
+    pub developer_public_note: Option<String>,
+    pub submitted_at: DateTime<Utc>,
+    pub prev_hash: String,
+    pub record_hash: String,
+}
+
+/// Follow-up inquiry submitted by a shareholder referencing an existing Ticket ID
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TicketQuery {
+    pub query_id: Uuid,
+    pub ticket_id: String,
+    pub inquirer_name: String,
+    pub question: String,
+    pub developer_reply: Option<String>,
+    pub submitted_at: DateTime<Utc>,
+    pub prev_hash: String,
+    pub record_hash: String,
+}

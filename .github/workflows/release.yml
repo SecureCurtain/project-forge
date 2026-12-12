@@ -1,0 +1,123 @@
+name: Cross-Platform Release Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ''
+            portal_bin: shareholder-portal.exe
+            portal_asset: shareholder-portal-windows-x64.exe
+          - platform: ubuntu-22.04
+            args: ''
+            portal_bin: shareholder-portal
+            portal_asset: shareholder-portal-linux-x64
+          - platform: macos-latest
+            args: '--target universal-apple-darwin'
+            portal_bin: shareholder-portal
+            portal_asset: shareholder-portal-macos-universal
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies (Ubuntu only)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf zstd
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Build Shareholder Portal binary
+        run: cargo build --release -p shareholder-portal ${{ matrix.args }}
+
+      - name: Stage Shareholder Portal binary for upload
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          if [ "${{ matrix.platform }}" = "macos-latest" ]; then
+            cp target/universal-apple-darwin/release/${{ matrix.portal_bin }} release-assets/${{ matrix.portal_asset }}
+          else
+            cp target/release/${{ matrix.portal_bin }} release-assets/${{ matrix.portal_asset }}
+          fi
+
+      - name: Build Tauri Desktop Workstation & Create Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop-app/src-tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Project Forge ${{ github.ref_name }}'
+          releaseBody: 'Cross-platform release of Project Forge Desktop Workstation and isolated LAN/VPN Shareholder Portal.'
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      - name: Package Arch Linux (.pkg.tar.zst)
+        if: matrix.platform == 'ubuntu-22.04'
+        shell: bash
+        run: |
+          PKG_VER="${GITHUB_REF_NAME#v}"
+          [ -z "$PKG_VER" ] && PKG_VER="0.2.0"
+          STAGE="arch-pkg"
+          mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/128x128/apps"
+
+          cp target/release/desktop-app "$STAGE/usr/bin/project-forge"
+          cp target/release/shareholder-portal "$STAGE/usr/bin/shareholder-portal"
+          chmod 755 "$STAGE/usr/bin/project-forge" "$STAGE/usr/bin/shareholder-portal"
+          cp desktop-app/src-tauri/icons/128x128.png "$STAGE/usr/share/icons/hicolor/128x128/apps/project-forge.png"
+
+          cat <<EOF > "$STAGE/usr/share/applications/project-forge.desktop"
+          [Desktop Entry]
+          Name=Project Forge
+          Comment=Tamper-resistant project development workstation
+          Exec=/usr/bin/project-forge
+          Icon=project-forge
+          Terminal=false
+          Type=Application
+          Categories=Development;ProjectManagement;
+          EOF
+
+          SIZE=$(du -sb "$STAGE/usr" | awk '{print $1}')
+          cat <<EOF > "$STAGE/.PKGINFO"
+          pkgname = project-forge
+          pkgver = ${PKG_VER}-1
+          pkgdesc = Cross-platform tamper-resistant project management workstation and LAN/VPN shareholder portal
+          url = https://github.com
+          builddate = $(date +%s)
+          packager = SecureCurtain
+          size = ${SIZE}
+          arch = x86_64
+          license = GPL3
+          depend = webkit2gtk-4.1
+          depend = gtk3
+          EOF
+
+          tar --zstd -cf "release-assets/project-forge-${PKG_VER}-1-x86_64.pkg.tar.zst" -C "$STAGE" .PKGINFO usr
+
+      - name: Upload Extra Release Assets (Arch pkg & Shareholder Portal)
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: release-assets/*

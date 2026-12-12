@@ -1,10 +1,18 @@
 {
-  "$schema": "https://tauri.app",
   "productName": "Project Forge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.projectforge.workstation",
   "build": {
     "frontendDist": "../src"
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ]
   },
   "app": {
     "withGlobalTauri": true,

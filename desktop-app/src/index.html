@@ -30,11 +30,26 @@
     .prio-High { color: #fbbf24; font-weight: 700; }
     .prio-Medium { color: #38bdf8; }
     .prio-Low { color: #94a3b8; }
-  </style>
+    .header-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.85rem; flex-wrap: wrap; }
+    .header-bar h1 { margin: 0; }
+    .portal-control { display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.75rem; border-radius: 6px; background: #1e293b; border: 1px solid #334155; font-size: 0.82rem; }
+    .status-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .status-dot.stopped { background-color: #ef4444; }
+    .status-dot.running { background-color: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .btn-red { background: #dc2626; }
+    .btn-red:hover { background: #b91c1c; }
+   </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Project Forge — Cross-Platform Developer Workstation</h1>
+    <div class="header-bar">
+      <h1>Project Forge</h1>
+      <div class="portal-control">
+        <span id="portal-indicator" class="status-dot stopped"></span>
+        <span id="portal-label">Portal: Stopped (:8443)</span>
+        <button id="toggle-portal-btn" type="button" class="btn-green">Start Portal</button>
+      </div>
+    </div>
   <div id="tamperAlert" class="alert"></div>
 
   <div class="top-grid">
@@ -444,7 +459,50 @@
   }
 
   init();
-</script>
+  initPortalToggle();
+    async function refreshPortalUI(status) {
+      const indicator = document.getElementById("portal-indicator");
+      const label = document.getElementById("portal-label");
+      const btn = document.getElementById("toggle-portal-btn");
+      if (!indicator || !label || !btn) return;
+
+      const isRunning = status === "running";
+      indicator.className = `status-dot ${isRunning ? "running" : "stopped"}`;
+      label.textContent = isRunning
+        ? "Portal: Running on :8443"
+        : "Portal: Stopped (:8443)";
+      btn.textContent = isRunning ? "Stop Portal" : "Start Portal";
+      btn.className = isRunning ? "btn-red" : "btn-green";
+    }
+
+    async function initPortalToggle() {
+      const btn = document.getElementById("toggle-portal-btn");
+      if (!btn) return;
+
+      try {
+        const initial = await invoke("portal_status");
+        await refreshPortalUI(initial);
+      } catch (err) {
+        console.error("Failed to check portal status:", err);
+      }
+
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          const current = await invoke("portal_status");
+          const next = current === "running"
+            ? await invoke("stop_portal")
+            : await invoke("start_portal");
+          await refreshPortalUI(next);
+        } catch (err) {
+          console.error("Portal toggle error:", err);
+          alert(`Shareholder Portal Error: ${err}`);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+  </script>
 </body>
 </html>
 

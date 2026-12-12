@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
+use std::sync::Mutex;
+use tauri::{Manager, State, WindowEvent};
+use tauri_plugin_shell::process::CommandChild;
+use tauri_plugin_shell::ShellExt;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use shared_core::{
@@ -322,9 +325,63 @@ fn export_project_roadmap_md(project_id: Uuid) -> Result<String, String> {
     fs::write(&safe_filename, &markdown).map_err(|e| e.to_string())?;
     Ok(safe_filename)
 }
+pub struct PortalState {
+    pub child: Mutex<Option<CommandChild>>,
+}
 
+#[tauri::command]
+fn start_portal(app: tauri::AppHandle, state: State<'_, PortalState>) -> Result<String, String> {
+    let mut guard = state.child.lock().map_err(|e| e.to_string())?;
+    if guard.is_some() {
+        return Ok("running".to_string());
+    }
+
+    let sidecar = app
+        .shell()
+        .sidecar("shareholder-portal")
+        .map_err(|e| format!("Failed to locate sidecar binary: {e}"))?;
+
+    let (_rx, child) = sidecar
+        .spawn()
+        .map_err(|e| format!("Failed to start shareholder-portal: {e}"))?;
+
+    *guard = Some(child);
+    Ok("running".to_string())
+}
+
+#[tauri::command]
+fn stop_portal(state: State<'_, PortalState>) -> Result<String, String> {
+    let mut guard = state.child.lock().map_err(|e| e.to_string())?;
+    if let Some(child) = guard.take() {
+        child
+            .kill()
+            .map_err(|e| format!("Failed to stop shareholder-portal: {e}"))?;
+    }
+    Ok("stopped".to_string())
+}
+
+#[tauri::command]
+fn portal_status(state: State<'_, PortalState>) -> Result<String, String> {
+    let guard = state.child.lock().map_err(|e| e.to_string())?;
+    Ok(if guard.is_some() { "running" } else { "stopped" }.to_string())
+}
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
+        .manage(PortalState {
+            child: Mutex::new(None),
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::Destroyed = event {
+                if let Some(state) = window.try_state::<PortalState>() {
+                    if let Ok(mut guard) = state.child.lock() {
+                        if let Some(child) = guard.take() {
+                            let _ = child.kill();
+                        }
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             fetch_frameworks,
             compose_project,
@@ -335,9 +392,13 @@ fn main() {
             list_project_tasks,
             create_project_task,
             move_project_task,
-            export_project_roadmap_md
+            export_project_roadmap_md,
+            start_portal,
+            stop_portal,
+            portal_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running Project Forge desktop application");
 }
+
 

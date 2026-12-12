@@ -69,18 +69,26 @@ jobs:
             cargo build --release -p shareholder-portal
           fi
 
-      - name: Stage Shareholder Portal binary for upload
+      - name: Stage Shareholder Portal binary for upload & Tauri sidecar
         shell: bash
         run: |
-          mkdir -p release-assets
+          mkdir -p release-assets desktop-app/src-tauri/binaries
           if [ "${{ matrix.platform }}" = "macos-latest" ]; then
             lipo -create \
               target/aarch64-apple-darwin/release/${{ matrix.portal_bin }} \
               target/x86_64-apple-darwin/release/${{ matrix.portal_bin }} \
               -output release-assets/${{ matrix.portal_asset }}
+            cp release-assets/${{ matrix.portal_asset }} desktop-app/src-tauri/binaries/shareholder-portal-universal-apple-darwin
+            cp target/aarch64-apple-darwin/release/${{ matrix.portal_bin }} desktop-app/src-tauri/binaries/shareholder-portal-aarch64-apple-darwin
+            cp target/x86_64-apple-darwin/release/${{ matrix.portal_bin }} desktop-app/src-tauri/binaries/shareholder-portal-x86_64-apple-darwin
+          elif [ "${{ matrix.platform }}" = "windows-latest" ]; then
+            cp target/release/${{ matrix.portal_bin }} release-assets/${{ matrix.portal_asset }}
+            cp target/release/${{ matrix.portal_bin }} desktop-app/src-tauri/binaries/shareholder-portal-x86_64-pc-windows-msvc.exe
           else
             cp target/release/${{ matrix.portal_bin }} release-assets/${{ matrix.portal_asset }}
+            cp target/release/${{ matrix.portal_bin }} desktop-app/src-tauri/binaries/shareholder-portal-x86_64-unknown-linux-gnu
           fi
+
 
       - name: Build Tauri Desktop Workstation & Create Release
         uses: tauri-apps/tauri-action@v0

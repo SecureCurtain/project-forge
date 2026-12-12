@@ -90,7 +90,7 @@ jobs:
           tagName: ${{ steps.release_tag.outputs.tag }}
           releaseName: 'Project Forge ${{ steps.release_tag.outputs.tag }}'
           releaseBody: 'Cross-platform release of Project Forge Desktop Workstation and isolated LAN/VPN Shareholder Portal.'
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
 
@@ -136,8 +136,8 @@ jobs:
           tar --zstd -cf "release-assets/project-forge-${PKG_VER}-1-x86_64.pkg.tar.zst" -C "$STAGE" .PKGINFO usr
 
       - name: Upload Extra Release Assets (Arch pkg & Shareholder Portal)
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release_tag.outputs.tag }}
-          draft: true
+          draft: false
           files: release-assets/*

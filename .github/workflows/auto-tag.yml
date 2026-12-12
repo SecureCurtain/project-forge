@@ -1,0 +1,70 @@
+name: Auto Tag & Version Bump
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'README.md'
+      - 'ROADMAP.md'
+      - 'LICENSE'
+      - '.gitignore'
+
+permissions:
+  contents: write
+
+jobs:
+  auto-tag:
+    # Prevent infinite loops from the version-bump commit itself
+    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository with full tag history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure Git user
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
+
+      - name: Calculate next version & sync manifests
+        id: version
+        run: |
+          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.2.0")
+          CLEAN_VER="${LATEST_TAG#v}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$CLEAN_VER"
+
+          COMMIT_MSG="${{ github.event.head_commit.message }}"
+          if [[ "$COMMIT_MSG" == *"BREAKING CHANGE"* || "$COMMIT_MSG" == *"!:"* ]]; then
+            MAJOR=$((MAJOR + 1))
+            MINOR=0
+            PATCH=0
+          elif [[ "$COMMIT_MSG" == feat* ]]; then
+            MINOR=$((MINOR + 1))
+            PATCH=0
+          else
+            PATCH=$((PATCH + 1))
+          fi
+
+          NEXT_VER="${MAJOR}.${MINOR}.${PATCH}"
+          NEXT_TAG="v${NEXT_VER}"
+          echo "next_tag=$NEXT_TAG" >> $GITHUB_OUTPUT
+
+          # Sync version across Rust workspace, Tauri config, and package.json
+          sed -i "s/^version = \".*\"/version = \"${NEXT_VER}\"/" Cargo.toml
+          sed -i "s/\"version\": \".*\"/\"version\": \"${NEXT_VER}\"/" desktop-app/src-tauri/tauri.conf.json
+          sed -i "s/\"version\": \".*\"/\"version\": \"${NEXT_VER}\"/" desktop-app/package.json
+
+      - name: Commit version bump, tag & push
+        run: |
+          git add Cargo.toml desktop-app/src-tauri/tauri.conf.json desktop-app/package.json
+          git diff --cached --quiet || git commit -m "chore(release): bump version to ${{ steps.version.outputs.next_tag }}"
+          git tag "${{ steps.version.outputs.next_tag }}"
+          git push origin main --tags
+  trigger-release:
+    needs: auto-tag
+    uses: ./.github/workflows/release.yml
+    secrets: inherit

@@ -93,3 +93,27 @@ pub struct TicketQuery {
     pub prev_hash: String,
     pub record_hash: String,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum TaskPriority {
+    Low,
+    Medium,
+    High,
+    Critical,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectTask {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub title: String,
+    pub description: String,
+    /// Dynamically maps to the active framework's columns/gates
+    pub stage: String,
+    pub priority: TaskPriority,
+    /// Optional functional department owner when a Matrix wrapper is active
+    pub functional_owner: Option<String>,
+    /// Links back to a shareholder ticket ID if promoted from the LAN/VPN triage queue
+    pub source_ticket_id: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub record_hash: String,
+}

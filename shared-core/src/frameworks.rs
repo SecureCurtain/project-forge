@@ -1,5 +1,6 @@
 use crate::models::{
-    AttachedAddon, CompositionRule, FrameworkSubtype, MainFrameworkCategory,
+    AttachedAddon, CompositionRule, FrameworkSubtype, MainFrameworkCategory, ProjectConfig,
+    ProjectTask,
 };
 
 /// Returns the complete built-in registry of Main Frameworks and Subtypes
@@ -386,4 +387,143 @@ pub fn validate_framework_composition(
     }
 
     Ok(())
+}
+
+/// Returns the ordered workflow columns/gates tailored to the composed methodology + Matrix wrapper
+pub fn get_methodology_stages(
+    primary_id: &str,
+    matrix_wrapper_id: Option<&str>,
+) -> Vec<String> {
+    let registry = get_framework_registry();
+    let mut stages = match registry.iter().find(|f| f.id == primary_id) {
+        Some(fw) => match fw.composition_rule {
+            CompositionRule::SequentialLocked => fw.locked_core_elements.clone(),
+            CompositionRule::AtomicCombinable if fw.id == "std-shapeup" => vec![
+                "Raw Ideas / Shaping".into(),
+                "Betting Table".into(),
+                "6-Week Build Cycle".into(),
+                "2-Week Cooldown".into(),
+                "Shipped".into(),
+            ],
+            CompositionRule::AtomicCombinable => vec![
+                "Product Backlog".into(),
+                "Sprint Backlog".into(),
+                "In Progress".into(),
+                "Sprint Review / QA".into(),
+                "Done Increment".into(),
+            ],
+            _ => vec![
+                "Backlog".into(),
+                "Ready / Selected".into(),
+                "In Progress".into(),
+                "Verification".into(),
+                "Completed".into(),
+            ],
+        },
+        None => vec!["To Do".into(), "In Progress".into(), "Done".into()],
+    };
+
+    if let Some(m_id) = matrix_wrapper_id {
+        if let Some(matrix) = registry.iter().find(|f| f.id == m_id) {
+            stages.push(format!("{} Sign-Off", matrix.name));
+        }
+    }
+
+    stages
+}
+
+/// Generates a structured, human-readable ROADMAP.md string from a composed project and its tasks
+pub fn render_project_roadmap_md(
+    project: &ProjectConfig,
+    tasks: &[ProjectTask],
+) -> String {
+    let registry = get_framework_registry();
+    let primary_name = registry
+        .iter()
+        .find(|f| f.id == project.primary_framework_id)
+        .map(|f| f.name.clone())
+        .unwrap_or_else(|| project.primary_framework_id.clone());
+
+    let matrix_name = project
+        .matrix_wrapper_id
+        .as_ref()
+        .and_then(|id| registry.iter().find(|f| &f.id == id))
+        .map(|f| f.name.clone())
+        .unwrap_or_else(|| "None (Standard Execution)".into());
+
+    let mut md = String::new();
+    md.push_str(&format!("# {} — Project Roadmap\n\n", project.name));
+    md.push_str("## Methodology Architecture\n");
+    md.push_str(&format!("- **Primary Framework:** {}\n", primary_name));
+    md.push_str(&format!("- **Organizational Matrix Wrapper:** {}\n", matrix_name));
+
+    if !project.attached_addons.is_empty() {
+        md.push_str("- **Attached Piecemeal Add-Ons:**\n");
+        for addon in &project.attached_addons {
+            md.push_str(&format!(
+                "  - `{}`: {}\n",
+                addon.source_framework_id,
+                addon.selected_modules.join(", ")
+            ));
+        }
+    }
+    md.push_str(&format!(
+        "- **Integrity Hash (HMAC-SHA256):** `{}`\n\n---\n\n",
+        project.record_hash
+    ));
+
+    let stages = get_methodology_stages(
+        &project.primary_framework_id,
+        project.matrix_wrapper_id.as_deref(),
+    );
+
+    for stage in stages {
+        md.push_str(&format!("## {}\n", stage));
+        let stage_tasks: Vec<&ProjectTask> = tasks
+            .iter()
+            .filter(|t| t.project_id == project.id && t.stage == stage)
+            .collect();
+
+        if stage_tasks.is_empty() {
+            md.push_str("_No items currently in this stage._\n\n");
+        } else {
+            for t in stage_tasks {
+                let checked = if t.stage.contains("Done")
+                    || t.stage.contains("Completed")
+                    || t.stage.contains("Shipped")
+                    || t.stage.contains("Maintenance")
+                {
+                    "x"
+                } else {
+                    " "
+                };
+                let ticket_tag = t
+                    .source_ticket_id
+                    .as_ref()
+                    .map(|id| format!(" `[Ticket: {}]`", id))
+                    .unwrap_or_default();
+                let owner_tag = t
+                    .functional_owner
+                    .as_ref()
+                    .filter(|o| !o.trim().is_empty())
+                    .map(|o| format!(" _(Owner: {})_", o))
+                    .unwrap_or_default();
+
+                md.push_str(&format!(
+                    "- [{}] **[{}]** {}{}{}\n",
+                    checked,
+                    format!("{:?}", t.priority).to_uppercase(),
+                    t.title,
+                    ticket_tag,
+                    owner_tag
+                ));
+                if !t.description.trim().is_empty() {
+                    md.push_str(&format!("  - {}\n", t.description.trim()));
+                }
+            }
+            md.push('\n');
+        }
+    }
+
+    md
 }

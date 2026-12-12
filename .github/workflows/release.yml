@@ -50,14 +50,24 @@ jobs:
         uses: swatinem/rust-cache@v2
 
       - name: Build Shareholder Portal binary
-        run: cargo build --release -p shareholder-portal ${{ matrix.args }}
+        shell: bash
+        run: |
+          if [ "${{ matrix.platform }}" = "macos-latest" ]; then
+            cargo build --release -p shareholder-portal --target aarch64-apple-darwin
+            cargo build --release -p shareholder-portal --target x86_64-apple-darwin
+          else
+            cargo build --release -p shareholder-portal
+          fi
 
       - name: Stage Shareholder Portal binary for upload
         shell: bash
         run: |
           mkdir -p release-assets
           if [ "${{ matrix.platform }}" = "macos-latest" ]; then
-            cp target/universal-apple-darwin/release/${{ matrix.portal_bin }} release-assets/${{ matrix.portal_asset }}
+            lipo -create \
+              target/aarch64-apple-darwin/release/${{ matrix.portal_bin }} \
+              target/x86_64-apple-darwin/release/${{ matrix.portal_bin }} \
+              -output release-assets/${{ matrix.portal_asset }}
           else
             cp target/release/${{ matrix.portal_bin }} release-assets/${{ matrix.portal_asset }}
           fi

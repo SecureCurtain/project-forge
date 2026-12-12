@@ -49,6 +49,15 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
 
+      - name: Resolve Release Tag
+        id: release_tag
+        shell: bash
+        run: |
+          VER=$(grep -m1 '^version' desktop-app/src-tauri/Cargo.toml | cut -d '"' -f2)
+          [ -z "$VER" ] && VER="${GITHUB_REF_NAME#v}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+
       - name: Build Shareholder Portal binary
         shell: bash
         run: |
@@ -78,8 +87,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: desktop-app/src-tauri
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Project Forge ${{ github.ref_name }}'
+          tagName: ${{ steps.release_tag.outputs.tag }}
+          releaseName: 'Project Forge ${{ steps.release_tag.outputs.tag }}'
           releaseBody: 'Cross-platform release of Project Forge Desktop Workstation and isolated LAN/VPN Shareholder Portal.'
           releaseDraft: true
           prerelease: false
@@ -89,8 +98,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         shell: bash
         run: |
-          PKG_VER="${GITHUB_REF_NAME#v}"
-          [ -z "$PKG_VER" ] && PKG_VER="0.2.0"
+          PKG_VER="${{ steps.release_tag.outputs.version }}"
           STAGE="arch-pkg"
           mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/128x128/apps"
 
@@ -129,6 +137,7 @@ jobs:
 
       - name: Upload Extra Release Assets (Arch pkg & Shareholder Portal)
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
         with:
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          draft: true
           files: release-assets/*

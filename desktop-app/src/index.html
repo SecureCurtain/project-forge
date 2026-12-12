@@ -32,6 +32,8 @@
     .prio-Low { color: #94a3b8; }
     .header-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.85rem; flex-wrap: wrap; }
     .header-bar h1 { margin: 0; }
+    .brand-title { display: inline-flex; align-items: center; gap: 0.65rem; }
+    .brand-logo { width: 32px; height: 32px; border-radius: 7px; object-fit: cover; }
     .portal-control { display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.75rem; border-radius: 6px; background: #1e293b; border: 1px solid #334155; font-size: 0.82rem; }
     .status-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
     .status-dot.stopped { background-color: #ef4444; }
@@ -43,7 +45,9 @@
 <body>
 <div class="wrap">
     <div class="header-bar">
-      <h1>Project Forge</h1>
+      <div class="brand-title"></div>
+        <img src="securecurtain-icon.png" alt="SecureCurtain" class="brand-logo" />
+        <h1>Project Forge</h1>
       <div class="portal-control">
         <span id="portal-indicator" class="status-dot stopped"></span>
         <span id="portal-label">Portal: Stopped (:8443)</span>

@@ -20,6 +20,15 @@ use std::{
 };
 use uuid::Uuid;
 
+const LOGO_PNG: &[u8] = include_bytes!("../securecurtain-icon.png");
+
+async fn logo_handler() -> (
+    [(axum::http::header::HeaderName, &'static str); 1],
+    &'static [u8],
+) {
+    ([(axum::http::header::CONTENT_TYPE, "image/png")], LOGO_PNG)
+}
+
 const HMAC_SECRET_KEY: &[u8] = b"PROJECT_FORGE_LOCAL_TAMPER_GUARD_KEY_V1";
 const INTAKE_FILE: &str = "intake_queue.json";
 
@@ -288,6 +297,8 @@ async fn main() {
 
     let app = Router::new()
         .route("/", get(serve_portal_ui))
+        .route("/logo.png", axum::routing::get(logo_handler))
+        .route("/favicon.ico", axum::routing::get(logo_handler))
         .route("/api/tickets", post(submit_ticket))
         .route("/api/tickets/:id", get(lookup_ticket))
         .route("/api/tickets/:id/queries", post(submit_ticket_query))

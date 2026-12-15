@@ -57,7 +57,15 @@
       <div class="brand-title"></div>
         <img src="securecurtain-icon.png" alt="SecureCurtain" class="brand-logo" />
         <h1>Project Forge</h1>
-      <div class="portal-control">
+        <div class="portal-control">
+          <input id="reviewer-name-input" type="text" placeholder="Reviewer Name (e.g. J. Busby)" style="width:170px; padding:0.35rem 0.5rem;" />
+          <select id="reviewer-role-select" style="width:155px; padding:0.35rem 0.5rem;">
+            <option value="LeadArchitect">Lead Architect</option>
+            <option value="ProjectManager">Project Manager</option>
+            <option value="SecurityOfficer">Security Officer</option>
+            <option value="ProductOwner">Product Owner</option>
+          </select>
+        </div>
         <span id="portal-indicator" class="status-dot stopped"></span>
         <span id="portal-label">Portal: Stopped (:8443)</span>
         <button id="toggle-portal-btn" type="button" class="btn-green">Start Portal</button>
@@ -358,7 +366,7 @@
   }
 
 
-  async function addTask() {
+    async function addTask() {
     const projId = document.getElementById('activeProjectSelect').value;
     if (!projId || !currentStages.length) return;
     await invoke('create_project_task', {
@@ -368,7 +376,9 @@
       stage: currentStages[0],
       priority: document.getElementById('newTaskPrio').value,
       functionalOwner: document.getElementById('newTaskOwner').value || null,
-      sourceTicketId: null
+      sourceTicketId: null,
+      reviewerName: null,
+      reviewerRole: null
     });
     document.getElementById('newTaskTitle').value = '';
     document.getElementById('newTaskDesc').value = '';
@@ -460,17 +470,33 @@
     }
   }
 
-  async function saveTriage(ticketId) {
-    await invoke('triage_ticket', {
-      ticketId,
-      newStatus: document.getElementById(`status-${ticketId}`).value,
-      publicNote: document.getElementById(`note-${ticketId}`).value
-    });
-    await refreshTickets();
+   async function saveTriage(ticketId) {
+    const alertBox = document.getElementById('tamperAlert');
+    const reviewerName = document.getElementById('reviewer-name-input')?.value || '';
+    const reviewerRole = document.getElementById('reviewer-role-select')?.value || 'LeadArchitect';
+
+    try {
+      await invoke('triage_ticket', {
+        ticketId,
+        newStatus: document.getElementById(`status-${ticketId}`).value,
+        publicNote: document.getElementById(`note-${ticketId}`).value,
+        reviewerName,
+        reviewerRole
+      });
+      alertBox.style.display = 'none';
+      await refreshTickets();
+      await refreshAuditLedger();
+    } catch (err) {
+      alertBox.style.display = 'block';
+      alertBox.textContent = `Signature Required: ${err}`;
+    }
   }
 
   async function promoteTicket(ticketId, title, description) {
     const alertBox = document.getElementById('tamperAlert');
+    const reviewerName = document.getElementById('reviewer-name-input')?.value || '';
+    const reviewerRole = document.getElementById('reviewer-role-select')?.value || 'LeadArchitect';
+
     try {
       const projId = document.getElementById('activeProjectSelect').value;
       if (!projId || !currentStages.length) {
@@ -478,26 +504,34 @@
         alertBox.textContent = 'Create or select an active project first before promoting a ticket.';
         return;
       }
+
       await invoke('create_project_task', {
         projectId: projId,
         title,
         description,
         stage: currentStages[0],
-        priority: 'High',
+        priority: 'Medium',
         functionalOwner: null,
-        sourceTicketId: ticketId
+        sourceTicketId: ticketId,
+        reviewerName,
+        reviewerRole
       });
+
       await invoke('triage_ticket', {
         ticketId,
         newStatus: 'PromotedToRoadmap',
-        publicNote: 'Promoted to active project roadmap board.'
+        publicNote: document.getElementById(`note-${ticketId}`)?.value || 'Promoted to active roadmap board',
+        reviewerName,
+        reviewerRole
       });
+
       alertBox.style.display = 'none';
-      await refreshTickets();
       await loadActiveBoard();
+      await refreshTickets();
+      await refreshAuditLedger();
     } catch (err) {
       alertBox.style.display = 'block';
-      alertBox.textContent = `Promote Error: ${err}`;
+      alertBox.textContent = `Promotion Blocked: ${err}`;
     }
   }
 

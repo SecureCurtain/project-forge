@@ -117,3 +117,35 @@ pub struct ProjectTask {
     pub created_at: DateTime<Utc>,
     pub record_hash: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ReviewerRole {
+    LeadArchitect,
+    ProjectManager,
+    SecurityOfficer,
+    ProductOwner,
+}
+
+impl ReviewerRole {
+    pub fn as_label(&self) -> &'static str {
+        match self {
+            ReviewerRole::LeadArchitect => "Lead Architect",
+            ReviewerRole::ProjectManager => "Project Manager",
+            ReviewerRole::SecurityOfficer => "Security Officer",
+            ReviewerRole::ProductOwner => "Product Owner",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReviewerSignature {
+    pub signature_id: Uuid,
+    pub reviewer_name: String,
+    pub reviewer_role: ReviewerRole,
+    pub action: String,          // e.g., "TRIAGE:ApprovedForBacklog" or "PROMOTE_TO_BOARD"
+    pub target_record_id: String, // e.g., "TCK-8A4F12"
+    pub notes: Option<String>,
+    pub signed_at: DateTime<Utc>,
+    pub prev_hash: String,
+    pub record_hash: String,
+}

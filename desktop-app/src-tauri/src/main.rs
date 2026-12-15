@@ -13,7 +13,7 @@ use shared_core::{
     },
     integrity::{compute_chained_hash, verify_chained_hash},
     models::{
-        AttachedAddon, FrameworkSubtype, ProjectConfig, ProjectTask, ShareholderTicket,
+        AttachedAddon, FrameworkSubtype, ProjectConfig, ProjectTask, ReviewerRole, ReviewerSignature, ShareholderTicket,
         TaskPriority, TicketQuery, TicketStatus,
     },
 };
@@ -25,6 +25,51 @@ const HMAC_SECRET_KEY: &[u8] = b"PROJECT_FORGE_LOCAL_TAMPER_GUARD_KEY_V1";
 const INTAKE_FILE: &str = "intake_queue.json";
 const PROJECTS_FILE: &str = "projects.json";
 const TASKS_FILE: &str = "project_tasks.json";
+const REVIEW_LEDGER_FILE: &str = "review_ledger.json";
+
+fn record_reviewer_signature(
+    reviewer_name: String,
+    reviewer_role: ReviewerRole,
+    action: String,
+    target_record_id: String,
+    notes: Option<String>,
+) -> Result<ReviewerSignature, String> {
+    if reviewer_name.trim().len() == 0 {
+        return Err("Reviewer name cannot be empty.".into());
+    }
+    let mut ledger: Vec<ReviewerSignature> = fs::read_to_string(REVIEW_LEDGER_FILE)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+
+    let prev_hash = ledger
+        .last()
+        .map(|s| s.record_hash.clone())
+        .unwrap_or_else(|| "GENESIS_REVIEW_CHAIN".into());
+
+    let mut sig = ReviewerSignature {
+        signature_id: Uuid::new_v4(),
+        reviewer_name: reviewer_name.trim().to_string(),
+        reviewer_role,
+        action,
+        target_record_id,
+        notes: notes.and_then(|n| {
+            let trimmed = n.trim().to_string();
+            if trimmed.is_empty() { None } else { Some(trimmed) }
+        }),
+        signed_at: Utc::now(),
+        prev_hash,
+        record_hash: String::new(),
+    };
+
+    sig.record_hash = compute_chained_hash(&sig.prev_hash, &sig, HMAC_SECRET_KEY)?;
+    ledger.push(sig.clone());
+
+    let json = serde_json::to_string_pretty(&ledger).map_err(|e| e.to_string())?;
+    fs::write(REVIEW_LEDGER_FILE, json).map_err(|e| e.to_string())?;
+    Ok(sig)
+}
+
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct IntakeStore {
@@ -165,7 +210,17 @@ fn triage_ticket(
     ticket_id: String,
     new_status: TicketStatus,
     public_note: Option<String>,
-) -> Result<(), String> {
+    reviewer_name: String,
+    reviewer_role: ReviewerRole,
+) -> Result<ReviewerSignature, String> {
+    let sig = record_reviewer_signature(
+        reviewer_name.clone(),
+        reviewer_role.clone(),
+        format!("TRIAGE:{:?}", new_status),
+        ticket_id.clone(),
+        public_note.clone(),
+    )?;
+
     let path = intake_path();
     let mut store: IntakeStore = fs::read_to_string(&path)
         .ok()
@@ -179,11 +234,16 @@ fn triage_ticket(
         .ok_or_else(|| format!("Ticket '{}' not found.", ticket_id))?;
 
     target.status = new_status;
-    if let Some(note) = public_note {
-        if !note.trim().is_empty() {
-            target.developer_public_note = Some(note.trim().to_string());
-        }
-    }
+    let signed_stamp = format!(
+        "[Signed by {} ({}) • Sig {}]",
+        sig.reviewer_name,
+        sig.reviewer_role.as_label(),
+        &sig.record_hash[..10]
+    );
+    target.developer_public_note = Some(match public_note {
+        Some(note) if !note.trim().is_empty() => format!("{} {}", note.trim(), signed_stamp),
+        _ => signed_stamp,
+    });
 
     // Re-sign the ticket hash chain cleanly after developer triage
     let mut prev = "GENESIS_TICKET_CHAIN".to_string();
@@ -197,8 +257,9 @@ fn triage_ticket(
 
     let json = serde_json::to_string_pretty(&store).map_err(|e| e.to_string())?;
     fs::write(path, json).map_err(|e| e.to_string())?;
-    Ok(())
+    Ok(sig)
 }
+
 #[tauri::command]
 fn get_project_stages(primary_id: String, matrix_wrapper_id: Option<String>) -> Vec<String> {
     get_methodology_stages(&primary_id, matrix_wrapper_id.as_deref())
@@ -224,16 +285,34 @@ fn create_project_task(
     priority: TaskPriority,
     functional_owner: Option<String>,
     source_ticket_id: Option<String>,
+    reviewer_name: Option<String>,
+    reviewer_role: Option<ReviewerRole>,
 ) -> Result<ProjectTask, String> {
     if title.trim().is_empty() {
         return Err("Task title cannot be empty.".into());
+    }
+
+    if let Some(ref ticket_id) = source_ticket_id {
+        let r_name = reviewer_name
+            .filter(|n| n.trim().len() >= 2)
+            .ok_or_else(|| "Reviewer name (min 2 chars) is required to promote a shareholder ticket.".to_string())?;
+        let r_role = reviewer_role
+            .ok_or_else(|| "Authorized reviewer role is required to promote a shareholder ticket.".to_string())?;
+
+        record_reviewer_signature(
+            r_name,
+            r_role,
+            "PROMOTE_TO_ROADMAP".to_string(),
+            ticket_id.clone(),
+            Some(format!("Promoted to stage '{}'", stage)),
+        )?;
     }
 
     let mut all_tasks: Vec<ProjectTask> = fs::read_to_string(TASKS_FILE)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
-   
+
     if let Some(ref ticket_id) = source_ticket_id {
         if all_tasks
             .iter()
@@ -269,6 +348,7 @@ fn create_project_task(
 
     let json = serde_json::to_string_pretty(&all_tasks).map_err(|e| e.to_string())?;
     fs::write(TASKS_FILE, json).map_err(|e| e.to_string())?;
+
     Ok(task)
 }
 
@@ -436,6 +516,47 @@ fn inspect_audit_chain() -> AuditChainReport {
         });
 
         expected_proj_prev = recorded_hash;
+    }
+
+    // 3. Audit Role-Based Reviewer Signature Ledger (review_ledger.json)
+    let reviews: Vec<ReviewerSignature> = fs::read_to_string(REVIEW_LEDGER_FILE)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+
+    let mut expected_rev_prev = "GENESIS_REVIEW_CHAIN".to_string();
+    for (idx, sig) in reviews.iter().enumerate() {
+        let mut check_copy = sig.clone();
+        let recorded_hash = check_copy.record_hash.clone();
+        check_copy.record_hash = String::new();
+
+        let prev_matches = sig.prev_hash == expected_rev_prev;
+        let hash_matches =
+            verify_chained_hash(&expected_rev_prev, &check_copy, &recorded_hash, HMAC_SECRET_KEY);
+        let valid = prev_matches && hash_matches;
+
+        blocks.push(AuditBlockEntry {
+            index: idx + 1,
+            chain_type: "Signature".to_string(),
+            record_id: sig.target_record_id.clone(),
+            summary: format!(
+                "{} signed {} as {}",
+                sig.reviewer_name,
+                sig.action,
+                sig.reviewer_role.as_label()
+            ),
+            timestamp: sig.signed_at.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
+            prev_hash_short: short_hash(&sig.prev_hash),
+            record_hash_short: short_hash(&recorded_hash),
+            valid,
+            failure_reason: if valid {
+                None
+            } else {
+                Some("Broken reviewer signature chain in review_ledger.json".to_string())
+            },
+        });
+
+        expected_rev_prev = recorded_hash;
     }
 
     let total_blocks = blocks.len();

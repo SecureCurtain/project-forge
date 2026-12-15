@@ -4,6 +4,7 @@ use tauri::{Manager, State, WindowEvent};
 use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
 use chrono::Utc;
+use std::net::IpAddr;
 use serde::{Deserialize, Serialize};
 use shared_core::{
     frameworks::{
@@ -365,6 +366,34 @@ fn portal_status(state: State<'_, PortalState>) -> Result<String, String> {
     let guard = state.child.lock().map_err(|e| e.to_string())?;
     Ok(if guard.is_some() { "running" } else { "stopped" }.to_string())
 }
+#[tauri::command]
+fn get_portal_url() -> String {
+    let mut vpn_ip: Option<String> = None;
+    let mut lan_ip: Option<String> = None;
+
+    if let Ok(interfaces) = local_ip_address::list_afinet_netifas() {
+        for (_name, ip) in interfaces {
+            if let IpAddr::V4(v4) = ip {
+                if v4.is_loopback() {
+                    continue;
+                }
+                let octets = v4.octets();
+                // Tailscale / CGNAT VPN range: 100.64.0.0/10 (100.64.x.x - 100.127.x.x)
+                if octets[0] == 100 && (64..=127).contains(&octets[1]) {
+                    vpn_ip = Some(v4.to_string());
+                } else if v4.is_private() && lan_ip.is_none() {
+                    lan_ip = Some(v4.to_string());
+                }
+            }
+        }
+    }
+
+    let host = vpn_ip
+        .or(lan_ip)
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    format!("http://{host}:8443")
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
@@ -395,7 +424,12 @@ fn main() {
             export_project_roadmap_md,
             start_portal,
             stop_portal,
-            portal_status
+            portal_status,
+            start_portal,
+            stop_portal,
+            portal_status,
+            get_portal_url
+
         ])
         .run(tauri::generate_context!())
         .expect("error while running Project Forge desktop application");

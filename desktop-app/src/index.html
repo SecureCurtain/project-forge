@@ -52,6 +52,7 @@
         <span id="portal-indicator" class="status-dot stopped"></span>
         <span id="portal-label">Portal: Stopped (:8443)</span>
         <button id="toggle-portal-btn" type="button" class="btn-green">Start Portal</button>
+        <button id="copy-portal-url-btn" type="button" title="Copy LAN/VPN Portal URL">Copy URL</button>     
       </div>
     </div>
   <div id="tamperAlert" class="alert"></div>
@@ -462,8 +463,10 @@
     }
   }
 
-  init();
-  initPortalToggle();
+    init();
+    initPortalToggle();
+    initCopyPortalUrl();
+
     async function refreshPortalUI(status) {
       const indicator = document.getElementById("portal-indicator");
       const label = document.getElementById("portal-label");
@@ -506,7 +509,29 @@
         }
       });
     }
+
+    async function initCopyPortalUrl() {
+      const copyBtn = document.getElementById("copy-portal-url-btn");
+      if (!copyBtn) return;
+
+      copyBtn.addEventListener("click", async () => {
+        try {
+          const url = await invoke("get_portal_url");
+          await navigator.clipboard.writeText(url);
+          const originalText = copyBtn.textContent;
+          copyBtn.textContent = `Copied (${url})`;
+          setTimeout(() => {
+            copyBtn.textContent = originalText;
+          }, 2200);
+        } catch (err) {
+          console.error("Failed to copy portal URL:", err);
+          alert(`Could not copy Portal URL: ${err}`);
+        }
+      });
+    }
+
   </script>
 </body>
 </html>
+
 

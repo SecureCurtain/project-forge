@@ -40,7 +40,16 @@
     .status-dot.running { background-color: #22c55e; box-shadow: 0 0 8px #22c55e; }
     .btn-red { background: #dc2626; }
     .btn-red:hover { background: #b91c1c; }
-   </style>
+    .audit-card { margin-top: 1.25rem; }
+    .audit-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .audit-table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.8rem; }
+    .audit-table th, .audit-table td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid #334155; }
+    .audit-table th { color: #94a3b8; font-weight: 600; background: #0f172a; }
+    .hash-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; color: #38bdf8; }
+    .badge-ok { background: #064e3b; color: #6ee7b7; padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 600; font-size: 0.72rem; }
+    .badge-tamper { background: #7f1d1d; color: #fecaca; padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 700; font-size: 0.72rem; }
+
+  </style>
 </head>
 <body>
 <div class="wrap">
@@ -54,6 +63,35 @@
         <button id="toggle-portal-btn" type="button" class="btn-green">Start Portal</button>
         <button id="copy-portal-url-btn" type="button" title="Copy LAN/VPN Portal URL">Copy URL</button>     
       </div>
+        <div class="card audit-card">
+      <div class="audit-header">
+        <div>
+          <h2 style="border:none; margin:0; padding:0;">Cryptographic Tamper-Audit Ledger (HMAC-SHA256)</h2>
+          <span id="audit-summary" style="font-size:0.8rem; color:#94a3b8;">Scanning hash chains...</span>
+        </div>
+        <button id="refresh-audit-btn" type="button">Re-Verify Chain</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>Chain</th>
+              <th>Block #</th>
+              <th>Record ID</th>
+              <th>Record Summary</th>
+              <th>Timestamp</th>
+              <th>Prev Hash</th>
+              <th>Record Hash</th>
+              <th>Integrity Status</th>
+            </tr>
+          </thead>
+          <tbody id="audit-table-body">
+            <tr><td colspan="8" style="color:#94a3b8;">No signed blocks recorded yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     </div>
   <div id="tamperAlert" class="alert"></div>
 
@@ -466,6 +504,7 @@
     init();
     initPortalToggle();
     initCopyPortalUrl();
+    initAuditInspector();
 
     async function refreshPortalUI(status) {
       const indicator = document.getElementById("portal-indicator");
@@ -528,6 +567,51 @@
           alert(`Could not copy Portal URL: ${err}`);
         }
       });
+    }
+
+    async function refreshAuditLedger() {
+      const summaryEl = document.getElementById("audit-summary");
+      const tbody = document.getElementById("audit-table-body");
+      if (!summaryEl || !tbody) return;
+
+      try {
+        const report = await invoke("inspect_audit_chain");
+        summaryEl.textContent = `Total Blocks: ${report.total_blocks} • Verified: ${report.valid_blocks} • Tampered: ${report.tampered_blocks}`;
+        summaryEl.style.color = report.tampered_blocks > 0 ? "#f87171" : "#6ee7b7";
+
+        if (!report.blocks || report.blocks.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="8" style="color:#94a3b8;">No signed blocks recorded yet.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = report.blocks.map(b => `
+          <tr>
+            <td><strong>${b.chain_type}</strong></td>
+            <td>#${b.index}</td>
+            <td class="hash-mono">${b.record_id}</td>
+            <td>${b.summary}</td>
+            <td style="color:#94a3b8;">${b.timestamp}</td>
+            <td class="hash-mono">${b.prev_hash_short}</td>
+            <td class="hash-mono">${b.record_hash_short}</td>
+            <td>
+              ${b.valid
+                ? `<span class="badge-ok">VERIFIED</span>`
+                : `<span class="badge-tamper">TAMPERED: ${b.failure_reason || "Mismatch"}</span>`}
+            </td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        console.error("Audit ledger error:", err);
+        summaryEl.textContent = `Audit scan failed: ${err}`;
+      }
+    }
+
+    async function initAuditInspector() {
+      await refreshAuditLedger();
+      const btn = document.getElementById("refresh-audit-btn");
+      if (btn) {
+        btn.addEventListener("click", refreshAuditLedger);
+      }
     }
 
   </script>

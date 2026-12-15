@@ -326,6 +326,130 @@ fn export_project_roadmap_md(project_id: Uuid) -> Result<String, String> {
     fs::write(&safe_filename, &markdown).map_err(|e| e.to_string())?;
     Ok(safe_filename)
 }
+
+#[derive(Serialize)]
+struct AuditBlockEntry {
+    index: usize,
+    chain_type: String,
+    record_id: String,
+    summary: String,
+    timestamp: String,
+    prev_hash_short: String,
+    record_hash_short: String,
+    valid: bool,
+    failure_reason: Option<String>,
+}
+
+#[derive(Serialize)]
+struct AuditChainReport {
+    total_blocks: usize,
+    valid_blocks: usize,
+    tampered_blocks: usize,
+    blocks: Vec<AuditBlockEntry>,
+}
+
+fn short_hash(h: &str) -> String {
+    if h.len() > 14 {
+        format!("{}…{}", &h[..8], &h[h.len() - 6..])
+    } else {
+        h.to_string()
+    }
+}
+
+#[tauri::command]
+fn inspect_audit_chain() -> AuditChainReport {
+    let mut blocks = Vec::new();
+
+    // 1. Audit Shareholder Ticket Chain (intake_queue.json)
+    let store: IntakeStore = fs::read_to_string(intake_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+
+    let mut expected_ticket_prev = "GENESIS_TICKET_CHAIN".to_string();
+    for (idx, ticket) in store.tickets.iter().enumerate() {
+        let mut check_copy = ticket.clone();
+        let recorded_hash = check_copy.record_hash.clone();
+        check_copy.record_hash = String::new();
+
+        let prev_matches = ticket.prev_hash == expected_ticket_prev;
+        let hash_matches =
+            verify_chained_hash(&expected_ticket_prev, &check_copy, &recorded_hash, HMAC_SECRET_KEY);
+        let valid = prev_matches && hash_matches;
+
+        let failure_reason = if !prev_matches {
+            Some("Broken prev_hash link (block deleted or reordered)".to_string())
+        } else if !hash_matches {
+            Some("HMAC-SHA256 payload mismatch (record modified on disk)".to_string())
+        } else {
+            None
+        };
+
+        blocks.push(AuditBlockEntry {
+            index: idx + 1,
+            chain_type: "Ticket".to_string(),
+            record_id: ticket.ticket_id.clone(),
+            summary: format!("{} (by {})", ticket.title, ticket.submitter_name),
+            timestamp: ticket.submitted_at.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
+            prev_hash_short: short_hash(&ticket.prev_hash),
+            record_hash_short: short_hash(&recorded_hash),
+            valid,
+            failure_reason,
+        });
+
+        expected_ticket_prev = recorded_hash;
+    }
+
+    // 2. Audit Project Configuration Chain (projects.json)
+    let projects: Vec<ProjectConfig> = fs::read_to_string(projects_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+
+    let mut expected_proj_prev = "GENESIS_PROJECT_CHAIN".to_string();
+    for (idx, proj) in projects.iter().enumerate() {
+        let mut check_copy = proj.clone();
+        let recorded_hash = check_copy.record_hash.clone();
+        check_copy.record_hash = String::new();
+
+        let valid = verify_chained_hash(
+            &expected_proj_prev,
+            &check_copy,
+            &recorded_hash,
+            HMAC_SECRET_KEY,
+        );
+
+        blocks.push(AuditBlockEntry {
+            index: idx + 1,
+            chain_type: "Project".to_string(),
+            record_id: proj.id.to_string()[..8].to_uppercase(),
+            summary: format!("{} [{}]", proj.name, proj.primary_framework_id),
+            timestamp: proj.created_at.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
+            prev_hash_short: short_hash(&expected_proj_prev),
+            record_hash_short: short_hash(&recorded_hash),
+            valid,
+            failure_reason: if valid {
+                None
+            } else {
+                Some("HMAC-SHA256 mismatch in projects.json".to_string())
+            },
+        });
+
+        expected_proj_prev = recorded_hash;
+    }
+
+    let total_blocks = blocks.len();
+    let valid_blocks = blocks.iter().filter(|b| b.valid).count();
+    let tampered_blocks = total_blocks - valid_blocks;
+
+    AuditChainReport {
+        total_blocks,
+        valid_blocks,
+        tampered_blocks,
+        blocks,
+    }
+}
+
 pub struct PortalState {
     pub child: Mutex<Option<CommandChild>>,
 }
@@ -428,7 +552,8 @@ fn main() {
             start_portal,
             stop_portal,
             portal_status,
-            get_portal_url
+            get_portal_url,
+            inspect_audit_chain
 
         ])
         .run(tauri::generate_context!())

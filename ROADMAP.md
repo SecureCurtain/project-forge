@@ -58,4 +58,8 @@ Build a cross-platform (**Windows, Linux, macOS**), tamper-resistant project dev
 - [ ] Custom user-defined Methodology/Framework builder with signed template sharing
 - [ ] Local AI triage assistant to cluster duplicate shareholder ideas and map them to framework stages
 - [ ] Hardware security key (YubiKey / WebAuthn) verification for critical desktop admin actions
-
+- [ ] Project Planning whiteboard and Documentation System (all team members have access and can see what is added, when it is added. Each contribution is logged and tagged with the Team Member ID for non-repudiation.)
+- [ ] Business Case Builder, with full graphing and charting capabilites. able to pull in data from all microsoft office/Libre office apps and export to e-mail and word/writer.
+- [ ] Team Member List with Role, Duty, and Task Assignments
+- [ ] Login Page then transfer to main page
+- [ ] Team Member Chat

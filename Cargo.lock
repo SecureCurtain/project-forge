@@ -721,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-app"
-version = "0.8.1"
+version = "0.10.0"
 dependencies = [
  "chrono",
  "local-ip-address",
@@ -3157,7 +3157,7 @@ dependencies = [
 
 [[package]]
 name = "shared-core"
-version = "0.8.1"
+version = "0.10.0"
 dependencies = [
  "chrono",
  "hex",
@@ -3180,7 +3180,7 @@ dependencies = [
 
 [[package]]
 name = "shareholder-portal"
-version = "0.8.1"
+version = "0.10.0"
 dependencies = [
  "axum",
  "chrono",

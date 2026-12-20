@@ -49,22 +49,17 @@ Build a cross-platform (**Windows, Linux, macOS**), tamper-resistant project dev
 ## Phase 4: Encrypted Vault, VPN Hardening & v1.0.0 Release (v1.0.0)
 **Goal:** Finalize encryption at rest, remote VPN/TLS security, operator documentation, and signed native installers across all three major operating systems.
 
-- [ ] Implement **Encrypted Vault Storage at Rest** (AES-256-GCM / ChaCha20-Poly1305 or SQLCipher) for `projects.json`, `project_tasks.json`, and `review_ledger.json`
+- [X] Implement **Encrypted Vault Storage at Rest** (AES-256-GCM / ChaCha20-Poly1305 or SQLCipher) for `projects.json`, `project_tasks.json`, and `review_ledger.json`
 
-- [ ] Add local TLS/HTTPS certificate generation for encrypted browser connections over LAN and VPN (WireGuard, Tailscale, OpenVPN)
+- [X] Add local TLS/HTTPS certificate generation for encrypted browser connections over LAN and VPN (WireGuard, Tailscale, OpenVPN)
 
-- [ ] Provide built-in **LAN/VPN Network Inspector** verifying that the shareholder portal is never accidentally exposed to a public WAN IP
+- [X] Provide built-in **LAN/VPN Network Inspector** verifying that the shareholder portal is never accidentally exposed to a public WAN IP
 
-- [ ] Implement tamper-evident encrypted workspace backups (`.zip` with SHA-256 manifest)
+- [X] Implement tamper-evident encrypted workspace backups (`.zip` with SHA-256 manifest)
 
-- [ ] Write **`ADMIN_AND_USER_MANUAL.md`** covering installation, Tailscale/LAN setup, and governance workflows
+- [X] Write **`ADMIN_AND_USER_MANUAL.md`** covering installation, Tailscale/LAN setup, and governance workflows
 
 - [x] Build native cross-platform packages for **Windows (`.msi`/`.exe`)**, **Linux (`.AppImage`/`.deb`/`.rpm`/Arch `.pkg.tar.zst`)**, and **macOS Universal (`.dmg`)** via GitHub Actions
-
-- [ ] **Hybrid On-Premises Server & Client Deployment Architecture:**
-  - **Headless On-Premises Forge Server Mode:** Package a unified server daemon (`systemd` unit for Linux/Arch and Windows Service wrapper) hosting the central encrypted project vault, team workspace API, and isolated Shareholder Intake Portal on a single LAN/VPN server node
-  - **Desktop Workstation Server-Connect & Offline Sync Mode:** Allow `desktop-app` clients to connect directly to a central on-premises Forge Server URL over LAN or Tailscale VPN (eliminating per-machine data silos and single-device lock-in) while retaining local offline caching for travel or storm outages
-  - **Tauri Built-In Auto-Updater & TCO Deployment Guide:** Enable signed self-updates for desktop clients from the on-premises server and document **CapEx vs. OpEx / Total Cost of Ownership (TCO)** sizing in `ADMIN_AND_USER_MANUAL.md`
 
 ---
 
@@ -113,6 +108,11 @@ Build a cross-platform (**Windows, Linux, macOS**), tamper-resistant project dev
 - [ ] **Instant Access Revocation Slider:**
   - Add an active/disabled **Access Slider Toggle** next to each team member to immediately revoke workspace and portal access when their role on the project ends
   - **Global Distribution, Accessibility & Tech-Constraint Preferences:** Capture each member's **Home Time Zone & Working Hours**, **Preferred Language & Captioning/Interpreter Needs**, **Bandwidth/Hardware Mode** (e.g., audio-only/low-bandwidth mode or storm/power-outage async fallback), and **Communication Style Preferences** (e.g., written async vs. live discussion or private 1-on-1 issue escalation)
+
+- [ ] **Hybrid On-Premises Server & Client Deployment Architecture:**
+  - **Headless On-Premises Forge Server Mode:** Package a unified server daemon (`systemd` unit for Linux/Arch and Windows Service wrapper) hosting the central encrypted project vault, team workspace API, and isolated Shareholder Intake Portal on a single LAN/VPN server node
+  - **Desktop Workstation Server-Connect & Offline Sync Mode:** Allow `desktop-app` clients to connect directly to a central on-premises Forge Server URL over LAN or Tailscale VPN (eliminating per-machine data silos and single-device lock-in) while retaining local offline caching for travel or storm outages
+  - **Tauri Built-In Auto-Updater & TCO Deployment Guide:** Enable signed self-updates for desktop clients from the on-premises server and document **CapEx vs. OpEx / Total Cost of Ownership (TCO)** sizing in `ADMIN_AND_USER_MANUAL.md`
 
 -----
 

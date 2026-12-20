@@ -74,13 +74,40 @@
         <button id="toggle-portal-btn" type="button" class="btn-green">Start Portal</button>
         <button id="copy-portal-url-btn" type="button" title="Copy LAN/VPN Portal URL">Copy URL</button>     
       </div>
-        <div class="card audit-card">
+    <div class="card audit-card">
       <div class="audit-header">
         <div>
+          <h2 style="border:none; margin:0; padding:0;">LAN / VPN Network Isolation Inspector (:8443)</h2>
+          <span id="net-summary" style="font-size:0.8rem; color:#94a3b8;">Inspecting host network interfaces...</span>
+        </div>
+     <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+       <button id="gen-tls-btn" type="button" class="btn-green">Generate Local TLS/HTTPS Cert</button>
+       <button id="refresh-net-btn" type="button">Scan Interfaces</button>
+     </div>
+    </div>
+      <div style="overflow-x:auto;">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>Adapter / Interface</th>
+              <th>IPv4 Address</th>
+              <th>Network Zone</th>
+              <th>Portal Boundary Policy</th>
+            </tr>
+          </thead>
+          <tbody id="net-table-body">
+            <tr><td colspan="4" style="color:#94a3b8;">Scanning interfaces...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
           <h2 style="border:none; margin:0; padding:0;">Cryptographic Tamper-Audit Ledger (HMAC-SHA256)</h2>
           <span id="audit-summary" style="font-size:0.8rem; color:#94a3b8;">Scanning hash chains...</span>
         </div>
-        <button id="refresh-audit-btn" type="button">Re-Verify Chain</button>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+          <button id="backup-vault-btn" type="button" class="btn-green">Export Encrypted Backup (.zip)</button>
+          <button id="refresh-audit-btn" type="button">Re-Verify Chain</button>
+        </div>
       </div>
       <div style="overflow-x:auto;">
         <table class="audit-table">
@@ -542,6 +569,65 @@
     initPortalToggle();
     initCopyPortalUrl();
     initAuditInspector();
+    initNetworkInspector();
+
+    async function refreshNetworkInspector() {
+      const summaryEl = document.getElementById("net-summary");
+      const tbody = document.getElementById("net-table-body");
+      if (!summaryEl || !tbody) return;
+
+      try {
+        const rep = await invoke("inspect_network_interfaces");
+        summaryEl.textContent = `${rep.status_summary} • Active Endpoint: ${rep.recommended_url}`;
+        summaryEl.style.color = rep.wan_exposed ? "#fbbf24" : "#6ee7b7";
+
+        if (!rep.interfaces || rep.interfaces.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="4" style="color:#94a3b8;">No active IPv4 interfaces detected.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = rep.interfaces.map(iface => `
+          <tr>
+            <td><strong>${iface.name}</strong></td>
+            <td class="hash-mono">${iface.ip}</td>
+            <td>${iface.zone}</td>
+            <td>
+              ${iface.portal_allowed
+                ? `<span class="badge-ok">ALLOWED (LAN/VPN)</span>`
+                : `<span class="badge-tamper">BLOCKED (NON-PRIVATE)</span>`}
+            </td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        console.error("Network inspector error:", err);
+        summaryEl.textContent = `Interface scan failed: ${err}`;
+      }
+    }
+
+    async function initNetworkInspector() {
+      await refreshNetworkInspector();
+      const btn = document.getElementById("refresh-net-btn");
+      if (btn) {
+        btn.addEventListener("click", refreshNetworkInspector);
+      }
+    }
+
+   const tlsBtn = document.getElementById("gen-tls-btn");
+   if (tlsBtn) {
+     tlsBtn.addEventListener("click", async () => {
+       const summaryEl = document.getElementById("net-summary");
+       try {
+         const cert = await invoke("generate_local_tls_cert");
+         await refreshNetworkInspector();
+         if (summaryEl) {
+           summaryEl.style.color = "#6ee7b7";
+           summaryEl.textContent = `✓ TLS Cert Active (${cert.san_entries.join(", ")} • SHA-256 ${cert.fingerprint_short}) — Restart Portal to apply HTTPS`;
+         }
+       } catch (err) {
+         alert(`TLS Certificate Error: ${err}`);
+       }
+     });
+   }
 
     async function refreshPortalUI(status) {
       const indicator = document.getElementById("portal-indicator");
@@ -650,6 +736,21 @@
         btn.addEventListener("click", refreshAuditLedger);
       }
     }
+      const backupBtn = document.getElementById("backup-vault-btn");
+      if (backupBtn) {
+        backupBtn.addEventListener("click", async () => {
+          const summaryEl = document.getElementById("audit-summary");
+          try {
+            const res = await invoke("create_workspace_backup");
+            if (summaryEl) {
+              summaryEl.style.color = "#6ee7b7";
+              summaryEl.textContent = `✓ Exported ${res.zip_filename} (${res.included_files} files • SHA-256 ${res.manifest_hash.slice(0, 12)}…)`;
+            }
+          } catch (err) {
+            alert(`Backup Error: ${err}`);
+          }
+        });
+      }
 
   </script>
 </body>

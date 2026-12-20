@@ -308,14 +308,27 @@ async fn main() {
     let bind_addr = SocketAddr::from(([0, 0, 0, 0], 8443));
     println!("Shareholder Portal listening on http://{} (LAN & VPN Subnets Only)", bind_addr);
 
-    let listener = tokio::net::TcpListener::bind(bind_addr)
-        .await
-        .expect("Failed to bind Shareholder Portal port 8443");
+    let addr = std::net::SocketAddr::from(([0, 0, 0, 0], 8443));
+    let cert_path = std::path::Path::new("portal_cert.pem");
+    let key_path = std::path::Path::new("portal_key.pem");
 
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .await
-    .unwrap();
+    if cert_path.exists() && key_path.exists() {
+        let config = axum_server::tls_rustls::RustlsConfig::from_pem_file(cert_path, key_path)
+            .await
+            .expect("Failed to load portal_cert.pem / portal_key.pem");
+        println!("Shareholder Portal listening on https://{addr} (TLS Enabled)");
+        axum_server::bind_rustls(addr, config)
+            .serve(app.into_make_service_with_connect_info::<std::net::SocketAddr>())
+            .await
+            .unwrap();
+    } else {
+        println!("Shareholder Portal listening on http://{addr} (Generate TLS cert in desktop app for HTTPS)");
+        let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    }
 }

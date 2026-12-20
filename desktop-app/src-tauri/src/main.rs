@@ -8,7 +8,7 @@ use shared_core::{
     },
     integrity::{
         compute_chained_hash, load_encrypted_json, load_or_init_vault_key, save_encrypted_json,
-        verify_chained_hash,
+        sha256_digest,verify_chained_hash,
     },
     models::{
         AttachedAddon, FrameworkSubtype, ProjectConfig, ProjectTask, ReviewerRole,
@@ -21,6 +21,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use std::io::{Read, Write};
 use tauri::{Manager, State, WindowEvent};
 use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
@@ -32,6 +33,12 @@ const PROJECTS_FILE: &str = "projects.json";
 const TASKS_FILE: &str = "project_tasks.json";
 const REVIEW_LEDGER_FILE: &str = "review_ledger.json";
 const VAULT_KEY_FILE: &str = "vault.key";
+const TLS_CERT_FILE: &str = "portal_cert.pem";
+const TLS_KEY_FILE: &str = "portal_key.pem";
+
+fn tls_enabled() -> bool {
+    Path::new(TLS_CERT_FILE).exists() && Path::new(TLS_KEY_FILE).exists()
+}
 
 fn vault_key() -> Result<[u8; 32], String> {
     load_or_init_vault_key(Path::new(VAULT_KEY_FILE))
@@ -559,6 +566,248 @@ fn inspect_audit_chain() -> AuditChainReport {
         blocks,
     }
 }
+#[derive(Serialize)]
+struct BackupReport {
+    zip_filename: String,
+    included_files: usize,
+    manifest_hash: String,
+}
+
+#[tauri::command]
+fn create_workspace_backup() -> Result<BackupReport, String> {
+    let timestamp = Utc::now().format("%Y%m%d_%H%M%S");
+    let zip_filename = format!("project_forge_backup_{timestamp}.zip");
+    let file = fs::File::create(&zip_filename)
+        .map_err(|e| format!("Failed to create backup archive: {e}"))?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    let candidates = [
+        PROJECTS_FILE,
+        TASKS_FILE,
+        REVIEW_LEDGER_FILE,
+        INTAKE_FILE,
+    ];
+
+    let mut manifest_lines = vec![
+        format!("Project Forge Tamper-Evident Workspace Backup"),
+        format!("Created: {}", Utc::now().to_rfc3339()),
+        format!("Note: vault.key is intentionally excluded for security; store vault.key separately."),
+        String::new(),
+    ];
+
+    let mut included_files = 0usize;
+    for name in candidates {
+        let path = if name == INTAKE_FILE {
+            intake_path()
+        } else {
+            PathBuf::from(name)
+        };
+        if path.exists() {
+            let bytes = fs::read(&path)
+                .map_err(|e| format!("Failed to read '{}' for backup: {e}", name))?;
+            let digest = sha256_digest(&bytes);
+            manifest_lines.push(format!("{digest}  {name}"));
+
+            zip.start_file(name, options)
+                .map_err(|e| format!("Zip entry error for '{name}': {e}"))?;
+            zip.write_all(&bytes)
+                .map_err(|e| format!("Zip write error for '{name}': {e}"))?;
+            included_files += 1;
+        }
+    }
+
+    let manifest_body = manifest_lines.join("\n");
+    let manifest_hash = sha256_digest(manifest_body.as_bytes());
+
+    zip.start_file("MANIFEST.sha256", options)
+        .map_err(|e| format!("Failed to add MANIFEST.sha256: {e}"))?;
+    zip.write_all(manifest_body.as_bytes())
+        .map_err(|e| format!("Failed to write MANIFEST.sha256: {e}"))?;
+
+    zip.finish()
+        .map_err(|e| format!("Failed to finalize backup zip: {e}"))?;
+
+    Ok(BackupReport {
+        zip_filename,
+        included_files,
+        manifest_hash,
+    })
+}
+
+#[tauri::command]
+fn verify_workspace_backup(zip_filename: String) -> Result<String, String> {
+    let file = fs::File::open(zip_filename.trim())
+        .map_err(|e| format!("Could not open '{}': {e}", zip_filename.trim()))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| format!("Invalid zip archive: {e}"))?;
+
+    let mut manifest_text = String::new();
+    {
+        let mut mf = archive
+            .by_name("MANIFEST.sha256")
+            .map_err(|_| "SECURITY ALERT: MANIFEST.sha256 missing from backup archive!".to_string())?;
+        mf.read_to_string(&mut manifest_text)
+            .map_err(|e| format!("Failed to read MANIFEST.sha256: {e}"))?;
+    }
+
+    let mut verified_count = 0usize;
+    for line in manifest_text.lines() {
+        let mut parts = line.splitn(2, "  ");
+        if let (Some(expected_hash), Some(fname)) = (parts.next(), parts.next()) {
+            if expected_hash.len() == 64 {
+                let mut entry = archive
+                    .by_name(fname)
+                    .map_err(|_| format!("SECURITY ALERT: Listed file '{fname}' missing from zip!"))?;
+                let mut buf = Vec::new();
+                entry
+                    .read_to_end(&mut buf)
+                    .map_err(|e| format!("Error reading '{fname}': {e}"))?;
+                let actual_hash = sha256_digest(&buf);
+                if actual_hash != expected_hash {
+                    return Err(format!(
+                        "SECURITY ALERT: SHA-256 mismatch for '{fname}' inside backup archive!"
+                    ));
+                }
+                verified_count += 1;
+            }
+        }
+    }
+
+    Ok(format!(
+        "Backup Verified: {verified_count} encrypted vault/intake files match MANIFEST.sha256."
+    ))
+}
+
+#[derive(Serialize)]
+struct NetworkInterfaceEntry {
+    name: String,
+    ip: String,
+    zone: String,
+    portal_allowed: bool,
+}
+
+#[derive(Serialize)]
+struct NetworkSecurityReport {
+    wan_exposed: bool,
+    status_summary: String,
+    recommended_url: String,
+    interfaces: Vec<NetworkInterfaceEntry>,
+}
+
+#[tauri::command]
+fn inspect_network_interfaces() -> NetworkSecurityReport {
+    let mut interfaces = Vec::new();
+    let mut wan_exposed = false;
+    let mut vpn_ip: Option<String> = None;
+    let mut lan_ip: Option<String> = None;
+
+    if let Ok(list) = local_ip_address::list_afinet_netifas() {
+        for (name, ip) in list {
+            if let IpAddr::V4(v4) = ip {
+                let octets = v4.octets();
+                let (zone, allowed) = if v4.is_loopback() {
+                    ("Loopback (Local Only)".to_string(), true)
+                } else if octets[0] == 100 && (64..=127).contains(&octets[1]) {
+                    if vpn_ip.is_none() {
+                        vpn_ip = Some(v4.to_string());
+                    }
+                    ("VPN Subnet (Tailscale / CGNAT 100.64/10)".to_string(), true)
+                } else if v4.is_private() {
+                    if lan_ip.is_none() {
+                        lan_ip = Some(v4.to_string());
+                    }
+                    ("Private LAN (RFC 1918)".to_string(), true)
+                } else if v4.is_link_local() {
+                    ("Link-Local (169.254/16)".to_string(), false)
+                } else {
+                    wan_exposed = true;
+                    ("PUBLIC WAN IP (Blocked by Portal Middleware)".to_string(), false)
+                };
+
+                interfaces.push(NetworkInterfaceEntry {
+                    name,
+                    ip: v4.to_string(),
+                    zone,
+                    portal_allowed: allowed,
+                });
+            }
+        }
+    }
+
+let scheme = if tls_enabled() { "https" } else { "http" };
+let recommended_url = format!(
+    "{scheme}://{}:8443",
+    vpn_ip
+        .or(lan_ip)
+        .unwrap_or_else(|| "127.0.0.1".to_string())
+);
+
+
+    let status_summary = if wan_exposed {
+        "NOTICE: Public WAN interface detected on host — Shareholder Portal middleware actively blocks WAN connections.".to_string()
+    } else {
+        "ISOLATED: Zero public WAN interfaces detected. Portal (:8443) restricted to Loopback, Private LAN, and VPN subnets.".to_string()
+    };
+
+    NetworkSecurityReport {
+        wan_exposed,
+        status_summary,
+        recommended_url,
+        interfaces,
+    }
+}
+
+#[derive(Serialize)]
+struct TlsCertReport {
+    cert_file: String,
+    key_file: String,
+    san_entries: Vec<String>,
+    fingerprint_short: String,
+}
+
+#[tauri::command]
+fn generate_local_tls_cert() -> Result<TlsCertReport, String> {
+    let mut sans = vec!["localhost".to_string(), "127.0.0.1".to_string()];
+
+    if let Ok(list) = local_ip_address::list_afinet_netifas() {
+        for (_name, ip) in list {
+            if let IpAddr::V4(v4) = ip {
+                let octets = v4.octets();
+                let is_vpn = octets[0] == 100 && (64..=127).contains(&octets[1]);
+                if (v4.is_private() || is_vpn) && !v4.is_loopback() {
+                    let s = v4.to_string();
+                    if !sans.contains(&s) {
+                        sans.push(s);
+                    }
+                }
+            }
+        }
+    }
+
+    let certified = rcgen::generate_simple_self_signed(sans.clone())
+        .map_err(|e| format!("Failed to generate TLS certificate: {e}"))?;
+
+    let cert_pem = certified.cert.pem();
+    let key_pem = certified.signing_key.serialize_pem();
+
+    fs::write(TLS_CERT_FILE, &cert_pem)
+        .map_err(|e| format!("Failed to write {TLS_CERT_FILE}: {e}"))?;
+    fs::write(TLS_KEY_FILE, &key_pem)
+        .map_err(|e| format!("Failed to write {TLS_KEY_FILE}: {e}"))?;
+
+    let full_fp = sha256_digest(cert_pem.as_bytes());
+    let fingerprint_short = format!("{}…{}", &full_fp[..10], &full_fp[full_fp.len() - 8..]);
+
+    Ok(TlsCertReport {
+        cert_file: TLS_CERT_FILE.to_string(),
+        key_file: TLS_KEY_FILE.to_string(),
+        san_entries: sans,
+        fingerprint_short,
+    })
+}
+
 pub struct PortalState {
     pub child: Mutex<Option<CommandChild>>,
 }
@@ -621,10 +870,12 @@ fn get_portal_url() -> String {
         }
     }
 
-    let host = vpn_ip
-        .or(lan_ip)
-        .unwrap_or_else(|| "127.0.0.1".to_string());
-    format!("http://{host}:8443")
+let scheme = if tls_enabled() { "https" } else { "http" };
+let host = vpn_ip
+    .or(lan_ip)
+    .unwrap_or_else(|| "127.0.0.1".to_string());
+format!("{scheme}://{host}:8443")
+
 }
 
 fn main() {
@@ -659,7 +910,12 @@ fn main() {
             stop_portal,
             portal_status,
             get_portal_url,
-            inspect_audit_chain
+            inspect_audit_chain,
+            create_workspace_backup,
+            verify_workspace_backup,
+            inspect_network_interfaces,
+            generate_local_tls_cert
+
         ])
         .run(tauri::generate_context!())
         .expect("error while running Project Forge desktop application");

@@ -1,24 +1,29 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use std::sync::Mutex;
-use tauri::{Manager, State, WindowEvent};
-use tauri_plugin_shell::process::CommandChild;
-use tauri_plugin_shell::ShellExt;
 use chrono::Utc;
-use std::net::IpAddr;
 use serde::{Deserialize, Serialize};
 use shared_core::{
     frameworks::{
         get_framework_registry, get_methodology_stages, render_project_roadmap_md,
         validate_framework_composition,
     },
-    integrity::{compute_chained_hash, verify_chained_hash},
+    integrity::{
+        compute_chained_hash, load_encrypted_json, load_or_init_vault_key, save_encrypted_json,
+        verify_chained_hash,
+    },
     models::{
-        AttachedAddon, FrameworkSubtype, ProjectConfig, ProjectTask, ReviewerRole, ReviewerSignature, ShareholderTicket,
-        TaskPriority, TicketQuery, TicketStatus,
+        AttachedAddon, FrameworkSubtype, ProjectConfig, ProjectTask, ReviewerRole,
+        ReviewerSignature, ShareholderTicket, TaskPriority, TicketQuery, TicketStatus,
     },
 };
-
-use std::{fs, path::PathBuf};
+use std::net::IpAddr;
+use std::sync::Mutex;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+use tauri::{Manager, State, WindowEvent};
+use tauri_plugin_shell::process::CommandChild;
+use tauri_plugin_shell::ShellExt;
 use uuid::Uuid;
 
 const HMAC_SECRET_KEY: &[u8] = b"PROJECT_FORGE_LOCAL_TAMPER_GUARD_KEY_V1";
@@ -26,6 +31,11 @@ const INTAKE_FILE: &str = "intake_queue.json";
 const PROJECTS_FILE: &str = "projects.json";
 const TASKS_FILE: &str = "project_tasks.json";
 const REVIEW_LEDGER_FILE: &str = "review_ledger.json";
+const VAULT_KEY_FILE: &str = "vault.key";
+
+fn vault_key() -> Result<[u8; 32], String> {
+    load_or_init_vault_key(Path::new(VAULT_KEY_FILE))
+}
 
 fn record_reviewer_signature(
     reviewer_name: String,
@@ -34,17 +44,16 @@ fn record_reviewer_signature(
     target_record_id: String,
     notes: Option<String>,
 ) -> Result<ReviewerSignature, String> {
-    if reviewer_name.trim().len() == 0 {
-        return Err("Reviewer name cannot be empty.".into());
+    if reviewer_name.trim().is_empty() {
+        return Err("Reviewer identity is required to sign this action.".into());
     }
-    let mut ledger: Vec<ReviewerSignature> = fs::read_to_string(REVIEW_LEDGER_FILE)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+
+    let key = vault_key()?;
+    let mut ledger: Vec<ReviewerSignature> = load_encrypted_json(Path::new(REVIEW_LEDGER_FILE), &key)?;
 
     let prev_hash = ledger
         .last()
-        .map(|s| s.record_hash.clone())
+        .map(|s: &ReviewerSignature| s.record_hash.clone())
         .unwrap_or_else(|| "GENESIS_REVIEW_CHAIN".into());
 
     let mut sig = ReviewerSignature {
@@ -55,7 +64,11 @@ fn record_reviewer_signature(
         target_record_id,
         notes: notes.and_then(|n| {
             let trimmed = n.trim().to_string();
-            if trimmed.is_empty() { None } else { Some(trimmed) }
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
         }),
         signed_at: Utc::now(),
         prev_hash,
@@ -65,12 +78,9 @@ fn record_reviewer_signature(
     sig.record_hash = compute_chained_hash(&sig.prev_hash, &sig, HMAC_SECRET_KEY)?;
     ledger.push(sig.clone());
 
-    let json = serde_json::to_string_pretty(&ledger).map_err(|e| e.to_string())?;
-    fs::write(REVIEW_LEDGER_FILE, json).map_err(|e| e.to_string())?;
+    save_encrypted_json(Path::new(REVIEW_LEDGER_FILE), &ledger, &key)?;
     Ok(sig)
 }
-
-
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct IntakeStore {
     tickets: Vec<ShareholderTicket>,
@@ -86,7 +96,6 @@ struct VerifiedIntakeReport {
 }
 
 fn intake_path() -> PathBuf {
-    // Checks current directory or parent workspace root so it shares the exact file with shareholder-portal
     let local = PathBuf::from(INTAKE_FILE);
     if local.exists() {
         return local;
@@ -114,26 +123,18 @@ fn compose_project(
     matrix_wrapper_id: Option<String>,
     attached_addons: Vec<AttachedAddon>,
 ) -> Result<ProjectConfig, String> {
-    println!(
-        "DEBUG compose_project invoked: name='{}', primary='{}'",
-        name, primary_framework_id
-    );
     if name.trim().is_empty() {
         return Err("Project name cannot be empty.".into());
     }
 
-
-    // Enforce creator rules (blocks splitting Scrum/Waterfall, allows XP/Kanban add-ons & Matrix wrappers)
     validate_framework_composition(
         &primary_framework_id,
         matrix_wrapper_id.as_deref(),
         &attached_addons,
     )?;
 
-    let mut existing: Vec<ProjectConfig> = fs::read_to_string(projects_path())
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let key = vault_key()?;
+    let mut existing: Vec<ProjectConfig> = load_encrypted_json(&projects_path(), &key)?;
 
     let prev_hash = existing
         .last()
@@ -153,20 +154,16 @@ fn compose_project(
     project.record_hash = compute_chained_hash(&prev_hash, &project, HMAC_SECRET_KEY)?;
     existing.push(project.clone());
 
-    let json = serde_json::to_string_pretty(&existing).map_err(|e| e.to_string())?;
-    fs::write(projects_path(), json).map_err(|e| e.to_string())?;
-
+    save_encrypted_json(&projects_path(), &existing, &key)?;
     Ok(project)
 }
 
 #[tauri::command]
 fn list_projects() -> Vec<ProjectConfig> {
-    fs::read_to_string(projects_path())
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+    vault_key()
+        .and_then(|key| load_encrypted_json(&projects_path(), &key))
         .unwrap_or_default()
 }
-
 #[tauri::command]
 fn load_and_verify_tickets() -> VerifiedIntakeReport {
     let store: IntakeStore = fs::read_to_string(intake_path())
@@ -177,7 +174,6 @@ fn load_and_verify_tickets() -> VerifiedIntakeReport {
     let mut tamper_detected = false;
     let mut tamper_message = None;
 
-    // Verify cryptographic hash chain across all shareholder tickets
     let mut expected_prev = "GENESIS_TICKET_CHAIN".to_string();
     for ticket in &store.tickets {
         let mut check_copy = ticket.clone();
@@ -245,7 +241,6 @@ fn triage_ticket(
         _ => signed_stamp,
     });
 
-    // Re-sign the ticket hash chain cleanly after developer triage
     let mut prev = "GENESIS_TICKET_CHAIN".to_string();
     for t in &mut store.tickets {
         t.prev_hash = prev.clone();
@@ -267,9 +262,8 @@ fn get_project_stages(primary_id: String, matrix_wrapper_id: Option<String>) -> 
 
 #[tauri::command]
 fn list_project_tasks(project_id: Uuid) -> Vec<ProjectTask> {
-    fs::read_to_string(TASKS_FILE)
-        .ok()
-        .and_then(|s| serde_json::from_str::<Vec<ProjectTask>>(&s).ok())
+    vault_key()
+        .and_then(|key| load_encrypted_json::<Vec<ProjectTask>>(Path::new(TASKS_FILE), &key))
         .unwrap_or_default()
         .into_iter()
         .filter(|t| t.project_id == project_id)
@@ -295,9 +289,13 @@ fn create_project_task(
     if let Some(ref ticket_id) = source_ticket_id {
         let r_name = reviewer_name
             .filter(|n| n.trim().len() >= 2)
-            .ok_or_else(|| "Reviewer name (min 2 chars) is required to promote a shareholder ticket.".to_string())?;
-        let r_role = reviewer_role
-            .ok_or_else(|| "Authorized reviewer role is required to promote a shareholder ticket.".to_string())?;
+            .ok_or_else(|| {
+                "Reviewer name (min 2 chars) is required to promote a shareholder ticket."
+                    .to_string()
+            })?;
+        let r_role = reviewer_role.ok_or_else(|| {
+            "Authorized reviewer role is required to promote a shareholder ticket.".to_string()
+        })?;
 
         record_reviewer_signature(
             r_name,
@@ -308,10 +306,8 @@ fn create_project_task(
         )?;
     }
 
-    let mut all_tasks: Vec<ProjectTask> = fs::read_to_string(TASKS_FILE)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let key = vault_key()?;
+    let mut all_tasks: Vec<ProjectTask> = load_encrypted_json(Path::new(TASKS_FILE), &key)?;
 
     if let Some(ref ticket_id) = source_ticket_id {
         if all_tasks
@@ -346,18 +342,17 @@ fn create_project_task(
     task.record_hash = compute_chained_hash(&prev_hash, &task, HMAC_SECRET_KEY)?;
     all_tasks.push(task.clone());
 
-    let json = serde_json::to_string_pretty(&all_tasks).map_err(|e| e.to_string())?;
-    fs::write(TASKS_FILE, json).map_err(|e| e.to_string())?;
-
+    save_encrypted_json(Path::new(TASKS_FILE), &all_tasks, &key)?;
     Ok(task)
 }
-
 #[tauri::command]
 fn move_project_task(task_id: Uuid, new_stage: String) -> Result<(), String> {
-    let mut all_tasks: Vec<ProjectTask> = fs::read_to_string(TASKS_FILE)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .ok_or_else(|| "No tasks file found.".to_string())?;
+    let key = vault_key()?;
+    let mut all_tasks: Vec<ProjectTask> = load_encrypted_json(Path::new(TASKS_FILE), &key)?;
+
+    if all_tasks.is_empty() {
+        return Err("No tasks file found.".to_string());
+    }
 
     let target = all_tasks
         .iter_mut()
@@ -374,17 +369,14 @@ fn move_project_task(task_id: Uuid, new_stage: String) -> Result<(), String> {
         prev = h;
     }
 
-    let json = serde_json::to_string_pretty(&all_tasks).map_err(|e| e.to_string())?;
-    fs::write(TASKS_FILE, json).map_err(|e| e.to_string())?;
+    save_encrypted_json(Path::new(TASKS_FILE), &all_tasks, &key)?;
     Ok(())
 }
 
 #[tauri::command]
 fn export_project_roadmap_md(project_id: Uuid) -> Result<String, String> {
-    let projects: Vec<ProjectConfig> = fs::read_to_string(projects_path())
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let key = vault_key()?;
+    let projects: Vec<ProjectConfig> = load_encrypted_json(&projects_path(), &key)?;
 
     let project = projects
         .into_iter()
@@ -439,6 +431,7 @@ fn short_hash(h: &str) -> String {
 #[tauri::command]
 fn inspect_audit_chain() -> AuditChainReport {
     let mut blocks = Vec::new();
+    let key = vault_key().unwrap_or([0u8; 32]);
 
     // 1. Audit Shareholder Ticket Chain (intake_queue.json)
     let store: IntakeStore = fs::read_to_string(intake_path())
@@ -480,11 +473,9 @@ fn inspect_audit_chain() -> AuditChainReport {
         expected_ticket_prev = recorded_hash;
     }
 
-    // 2. Audit Project Configuration Chain (projects.json)
-    let projects: Vec<ProjectConfig> = fs::read_to_string(projects_path())
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    // 2. Audit Project Configuration Chain (projects.json - Encrypted Vault)
+    let projects: Vec<ProjectConfig> =
+        load_encrypted_json(&projects_path(), &key).unwrap_or_default();
 
     let mut expected_proj_prev = "GENESIS_PROJECT_CHAIN".to_string();
     for (idx, proj) in projects.iter().enumerate() {
@@ -518,11 +509,9 @@ fn inspect_audit_chain() -> AuditChainReport {
         expected_proj_prev = recorded_hash;
     }
 
-    // 3. Audit Role-Based Reviewer Signature Ledger (review_ledger.json)
-    let reviews: Vec<ReviewerSignature> = fs::read_to_string(REVIEW_LEDGER_FILE)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    // 3. Audit Role-Based Reviewer Signature Ledger (review_ledger.json - Encrypted Vault)
+    let reviews: Vec<ReviewerSignature> =
+        load_encrypted_json(Path::new(REVIEW_LEDGER_FILE), &key).unwrap_or_default();
 
     let mut expected_rev_prev = "GENESIS_REVIEW_CHAIN".to_string();
     for (idx, sig) in reviews.iter().enumerate() {
@@ -570,7 +559,6 @@ fn inspect_audit_chain() -> AuditChainReport {
         blocks,
     }
 }
-
 pub struct PortalState {
     pub child: Mutex<Option<CommandChild>>,
 }
@@ -611,6 +599,7 @@ fn portal_status(state: State<'_, PortalState>) -> Result<String, String> {
     let guard = state.child.lock().map_err(|e| e.to_string())?;
     Ok(if guard.is_some() { "running" } else { "stopped" }.to_string())
 }
+
 #[tauri::command]
 fn get_portal_url() -> String {
     let mut vpn_ip: Option<String> = None;
@@ -623,7 +612,6 @@ fn get_portal_url() -> String {
                     continue;
                 }
                 let octets = v4.octets();
-                // Tailscale / CGNAT VPN range: 100.64.0.0/10 (100.64.x.x - 100.127.x.x)
                 if octets[0] == 100 && (64..=127).contains(&octets[1]) {
                     vpn_ip = Some(v4.to_string());
                 } else if v4.is_private() && lan_ip.is_none() {
@@ -670,15 +658,9 @@ fn main() {
             start_portal,
             stop_portal,
             portal_status,
-            start_portal,
-            stop_portal,
-            portal_status,
             get_portal_url,
             inspect_audit_chain
-
         ])
         .run(tauri::generate_context!())
         .expect("error while running Project Forge desktop application");
 }
-
-

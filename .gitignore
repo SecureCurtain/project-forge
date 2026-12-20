@@ -16,3 +16,9 @@ Thumbs.db
 node_modules/
 
 desktop-app/src-tauri/binaries/
+
+vault.key
+project_tasks.json
+
+vault.key
+project_tasks.json

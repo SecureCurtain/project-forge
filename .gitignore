@@ -24,3 +24,6 @@ vault.key
 project_tasks.json
 
 project_forge_backup_*.zip
+
+portal_cert.pem
+portal_key.pem

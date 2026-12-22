@@ -35,6 +35,54 @@ const REVIEW_LEDGER_FILE: &str = "review_ledger.json";
 const VAULT_KEY_FILE: &str = "vault.key";
 const TLS_CERT_FILE: &str = "portal_cert.pem";
 const TLS_KEY_FILE: &str = "portal_key.pem";
+const USERS_FILE: &str = "users_vault.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct UserAccount {
+    username: String,
+    display_name: String,
+    password_hash: String,
+    role: String,
+    must_change_password: bool,
+    active: bool,
+}
+
+#[derive(Serialize)]
+pub struct AuthSessionResponse {
+    authenticated: bool,
+    username: String,
+    display_name: String,
+    role: String,
+    must_change_password: bool,
+}
+
+fn hash_password(username: &str, password: &str) -> String {
+    let salted = format!(
+        "PF_AUTH_SALT_V1:{}:{}",
+        username.trim().to_lowercase(),
+        password
+    );
+    sha256_digest(salted.as_bytes())
+}
+
+fn load_or_init_users() -> Result<Vec<UserAccount>, String> {
+    let key = vault_key()?;
+    let path = Path::new(USERS_FILE);
+    let mut users: Vec<UserAccount> = load_encrypted_json(path, &key)?;
+
+    if users.is_empty() {
+        users.push(UserAccount {
+            username: "Admin".to_string(),
+            display_name: "System Administrator".to_string(),
+            password_hash: hash_password("Admin", "Admin"),
+            role: "Administrator".to_string(),
+            must_change_password: true,
+            active: true,
+        });
+        save_encrypted_json(path, &users, &key)?;
+    }
+    Ok(users)
+}
 
 fn tls_enabled() -> bool {
     Path::new(TLS_CERT_FILE).exists() && Path::new(TLS_KEY_FILE).exists()
@@ -129,10 +177,19 @@ fn compose_project(
     primary_framework_id: String,
     matrix_wrapper_id: Option<String>,
     attached_addons: Vec<AttachedAddon>,
+    state: State<'_, AuthState>,
 ) -> Result<ProjectConfig, String> {
     if name.trim().is_empty() {
         return Err("Project name cannot be empty.".into());
     }
+    
+    let owner_username = {
+        let guard = state.current_user.lock().map_err(|e| e.to_string())?;
+        guard
+            .as_ref()
+            .map(|u| u.username.clone())
+            .ok_or_else(|| "Authentication required to create a project.".to_string())?
+    };
 
     validate_framework_composition(
         &primary_framework_id,
@@ -151,6 +208,7 @@ fn compose_project(
     let mut project = ProjectConfig {
         id: Uuid::new_v4(),
         name: name.trim().to_string(),
+        owner_username,
         primary_framework_id,
         matrix_wrapper_id,
         attached_addons,
@@ -166,11 +224,27 @@ fn compose_project(
 }
 
 #[tauri::command]
-fn list_projects() -> Vec<ProjectConfig> {
+fn list_projects(state: State<'_, AuthState>) -> Vec<ProjectConfig> {
+    let current_user = match state.current_user.lock() {
+        Ok(guard) => guard.as_ref().map(|u| u.username.clone()),
+        Err(_) => None,
+    };
+
+    let Some(username) = current_user else {
+        return Vec::new();
+    };
+     
     vault_key()
-        .and_then(|key| load_encrypted_json(&projects_path(), &key))
+        .and_then(|key| load_encrypted_json::<Vec<ProjectConfig>>(&projects_path(), &key))
         .unwrap_or_default()
+        .into_iter()
+        .filter(|p| {
+            p.owner_username.eq_ignore_ascii_case(&username)
+                || (p.owner_username.is_empty() && username.eq_ignore_ascii_case("Admin"))
+        })
+        .collect()
 }
+
 #[tauri::command]
 fn load_and_verify_tickets() -> VerifiedIntakeReport {
     let store: IntakeStore = fs::read_to_string(intake_path())
@@ -808,6 +882,122 @@ fn generate_local_tls_cert() -> Result<TlsCertReport, String> {
     })
 }
 
+pub struct AuthState {
+    pub current_user: Mutex<Option<AuthSessionResponse>>,
+}
+
+#[tauri::command]
+fn login_user(
+    username: String,
+    password: String,
+    state: State<'_, AuthState>,
+) -> Result<AuthSessionResponse, String> {
+    let uname = username.trim();
+       if uname.is_empty() || password.is_empty() {
+        return Err("Username and password are required.".into());
+    }
+
+    let users = load_or_init_users()?;
+    let account = users
+        .iter()
+        .find(|u| {
+            u.username.eq_ignore_ascii_case(uname) || u.display_name.eq_ignore_ascii_case(uname)
+        })
+        .ok_or_else(|| "Invalid username or password.".to_string())?;
+ if !account.active {
+        return Err("This account has been disabled by an administrator.".into());
+    }
+
+    let candidate_hash = hash_password(&account.username, &password);
+    if candidate_hash != account.password_hash {
+        return Err("Invalid username or password.".to_string());
+    }
+
+    let session = AuthSessionResponse {
+        authenticated: true,
+        username: account.username.clone(),
+        display_name: account.display_name.clone(),
+        role: account.role.clone(),
+        must_change_password: account.must_change_password,
+    };
+
+    if !account.must_change_password {
+        let mut guard = state.current_user.lock().map_err(|e| e.to_string())?;
+        *guard = Some(AuthSessionResponse {
+            authenticated: true,
+            username: account.username.clone(),
+            display_name: account.display_name.clone(),
+            role: account.role.clone(),
+            must_change_password: false,
+        });
+    }
+
+    Ok(session)
+}
+
+#[tauri::command]
+fn change_own_password(
+    username: String,
+    current_password: String,
+    new_password: String,
+    display_name: Option<String>,
+    state: State<'_, AuthState>,
+) -> Result<AuthSessionResponse, String> {
+    if new_password.trim().len() < 8 {
+        return Err("New password must be at least 8 characters long.".into());
+    }
+    if new_password == "Admin" || new_password == current_password {
+        return Err("New password cannot be 'Admin' or match your temporary password.".into());
+    }
+
+    let key = vault_key()?;
+    let mut users = load_or_init_users()?;
+    let account = users
+        .iter_mut()
+        .find(|u| u.username.eq_ignore_ascii_case(username.trim()))
+        .ok_or_else(|| "User account not found.".to_string())?;
+
+    if hash_password(&account.username, &current_password) != account.password_hash {
+        return Err("Current password is incorrect.".into());
+    }
+
+    account.password_hash = hash_password(&account.username, &new_password);
+    account.must_change_password = false;
+    if let Some(dname) = display_name {
+        if !dname.trim().is_empty() {
+            account.display_name = dname.trim().to_string();
+        }
+    }
+
+    let session = AuthSessionResponse {
+        authenticated: true,
+        username: account.username.clone(),
+        display_name: account.display_name.clone(),
+        role: account.role.clone(),
+        must_change_password: false,
+    };
+
+    save_encrypted_json(Path::new(USERS_FILE), &users, &key)?;
+
+    let mut guard = state.current_user.lock().map_err(|e| e.to_string())?;
+    *guard = Some(AuthSessionResponse {
+        authenticated: true,
+        username: session.username.clone(),
+        display_name: session.display_name.clone(),
+        role: session.role.clone(),
+        must_change_password: false,
+    });
+
+    Ok(session)
+}
+
+#[tauri::command]
+fn logout_user(state: State<'_, AuthState>) -> Result<(), String> {
+    let mut guard = state.current_user.lock().map_err(|e| e.to_string())?;
+    *guard = None;
+    Ok(())
+}
+
 pub struct PortalState {
     pub child: Mutex<Option<CommandChild>>,
 }
@@ -884,6 +1074,9 @@ fn main() {
         .manage(PortalState {
             child: Mutex::new(None),
         })
+        .manage(AuthState {
+         current_user: Mutex::new(None),
+       })
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
                 if let Some(state) = window.try_state::<PortalState>() {
@@ -914,8 +1107,10 @@ fn main() {
             create_workspace_backup,
             verify_workspace_backup,
             inspect_network_interfaces,
-            generate_local_tls_cert
-
+            generate_local_tls_cert,
+            login_user,
+            change_own_password,
+            logout_user
         ])
         .run(tauri::generate_context!())
         .expect("error while running Project Forge desktop application");

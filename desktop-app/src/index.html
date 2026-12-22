@@ -48,9 +48,131 @@
     .hash-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; color: #38bdf8; }
     .badge-ok { background: #064e3b; color: #6ee7b7; padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 600; font-size: 0.72rem; }
     .badge-tamper { background: #7f1d1d; color: #fecaca; padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 700; font-size: 0.72rem; }
+    
+    /* Full-App Login Gate & Navigation Hub */
+    .auth-screen {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      background: radial-gradient(circle at top, #1e293b 0%, #0b1120 70%);
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 420px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 2rem;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
+      text-align: center;
+    }
+    .auth-logo {
+      width: 112px;
+      height: 112px;
+      border-radius: 16px;
+      object-fit: cover;
+      margin: 0 auto 1rem auto;
+      display: block;
+      box-shadow: 0 8px 24px rgba(14, 165, 233, 0.25);
+    }
+    .auth-form { text-align: left; margin-top: 1.25rem; }
+    .auth-error {
+      display: none;
+      margin-top: 0.75rem;
+      padding: 0.65rem 0.85rem;
+      border-radius: 8px;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid #ef4444;
+      color: #fca5a5;
+      font-size: 0.82rem;
+    }
+    .hub-bar {
+      background: #162032;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+      margin-bottom: 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .hub-nav-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 0.65rem;
+      margin-bottom: 1.25rem;
+    }
+    .hub-tile {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 0.75rem 0.9rem;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 0.15s, transform 0.1s;
+    }
+    .hub-tile:hover { border-color: #38bdf8; transform: translateY(-1px); background: #243247; }
+    .hub-tile.active-tile { border-color: #38bdf8; background: #1e3a5f; }
+    .hub-tile-title { font-weight: 700; font-size: 0.88rem; color: #f8fafc; display: block; }
+    .hub-tile-sub { font-size: 0.74rem; color: #94a3b8; display: block; margin-top: 0.2rem; }
 
   </style>
 </head>
+<body>
+  <!-- FULL-APP WORKSTATION LOGIN GATE -->
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <img src="securecurtain-login-logo.png" alt="SecureCurtain" class="auth-logo" />
+      <h1 style="margin:0; font-size:1.45rem;">Project Forge</h1>
+      <p style="margin:0.35rem 0 0 0; font-size:0.82rem; color:#94a3b8;">
+        Tamper-Resistant Project Governance Workstation
+      </p>
+
+      <div id="authErrorBox" class="auth-error"></div>
+
+      <!-- Standard Login Form -->
+      <form id="loginForm" class="auth-form">
+        <label for="loginUsername">Username</label>
+        <input type="text" id="loginUsername" value="Admin" autocomplete="username" required />
+
+        <label for="loginPassword">Password</label>
+        <input type="password" id="loginPassword" placeholder="Enter password..." autocomplete="current-password" required />
+
+        <button type="submit" style="width:100%; margin-top:1rem; padding:0.65rem;">
+          Sign In to Workspace
+        </button>
+      </form>
+
+      <!-- Mandatory First-Login Password Change Form -->
+      <form id="firstLoginForm" class="auth-form" style="display:none;">
+        <div style="background:rgba(245,158,11,0.12); border:1px solid #f59e0b; color:#fcd34d; padding:0.6rem; border-radius:8px; font-size:0.78rem; margin-bottom:0.75rem;">
+          <strong>First-Login Security Policy:</strong> You must change the default Admin password before accessing any workspace modules.
+        </div>
+
+        <label for="firstDisplayName">Your Full Name (for Reviewer Signatures)</label>
+        <input type="text" id="firstDisplayName" placeholder="e.g., Jared Busby" required />
+
+        <label for="newAdminPassword">New Password (min 8 characters)</label>
+        <input type="password" id="newAdminPassword" placeholder="Enter new strong password..." required />
+
+        <label for="confirmAdminPassword">Confirm New Password</label>
+        <input type="password" id="confirmAdminPassword" placeholder="Confirm new password..." required />
+
+        <button type="submit" class="btn-green" style="width:100%; margin-top:1rem; padding:0.65rem;">
+          Update Password &amp; Unlock Workspace
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- AUTHENTICATED WORKSPACE SHELL -->
+  <div id="appShell" style="display:none;">
+    <div class="wrap">
+
 <body>
 <div class="wrap">
     <div class="header-bar">
@@ -74,93 +196,108 @@
         <button id="toggle-portal-btn" type="button" class="btn-green">Start Portal</button>
         <button id="copy-portal-url-btn" type="button" title="Copy LAN/VPN Portal URL">Copy URL</button>     
       </div>
-    <div class="card audit-card">
-      <div class="audit-header">
-        <div>
-          <h2 style="border:none; margin:0; padding:0;">LAN / VPN Network Isolation Inspector (:8443)</h2>
-          <span id="net-summary" style="font-size:0.8rem; color:#94a3b8;">Inspecting host network interfaces...</span>
-        </div>
-     <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-       <button id="gen-tls-btn" type="button" class="btn-green">Generate Local TLS/HTTPS Cert</button>
-       <button id="refresh-net-btn" type="button">Scan Interfaces</button>
-     </div>
-    </div>
-      <div style="overflow-x:auto;">
-        <table class="audit-table">
-          <thead>
-            <tr>
-              <th>Adapter / Interface</th>
-              <th>IPv4 Address</th>
-              <th>Network Zone</th>
-              <th>Portal Boundary Policy</th>
-            </tr>
-          </thead>
-          <tbody id="net-table-body">
-            <tr><td colspan="4" style="color:#94a3b8;">Scanning interfaces...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-          <h2 style="border:none; margin:0; padding:0;">Cryptographic Tamper-Audit Ledger (HMAC-SHA256)</h2>
-          <span id="audit-summary" style="font-size:0.8rem; color:#94a3b8;">Scanning hash chains...</span>
-        </div>
-        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-          <button id="backup-vault-btn" type="button" class="btn-green">Export Encrypted Backup (.zip)</button>
-          <button id="refresh-audit-btn" type="button">Re-Verify Chain</button>
-        </div>
-      </div>
-      <div style="overflow-x:auto;">
-        <table class="audit-table">
-          <thead>
-            <tr>
-              <th>Chain</th>
-              <th>Block #</th>
-              <th>Record ID</th>
-              <th>Record Summary</th>
-              <th>Timestamp</th>
-              <th>Prev Hash</th>
-              <th>Record Hash</th>
-              <th>Integrity Status</th>
-            </tr>
-          </thead>
-          <tbody id="audit-table-body">
-            <tr><td colspan="8" style="color:#94a3b8;">No signed blocks recorded yet.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
     </div>
   <div id="tamperAlert" class="alert"></div>
-
-  <div class="top-grid">
-    <!-- LEFT: Methodology Composer -->
-    <div class="card">
-      <h2>1. Methodology &amp; Framework Composer</h2>
-      <label>Project Name</label>
-      <input type="text" id="projName" placeholder="e.g., Core Billing Engine v2" />
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
-        <div>
-          <label>Main Framework Category</label>
-          <select id="mainCategory" onchange="populateSubtypes()" oninput="populateSubtypes()"></select>
+            <!-- TOP SESSION & NAVIGATION BAR -->
+      <div class="hub-bar">
+        <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+          <button id="btnGoMainHub" type="button" style="padding:0.35rem 0.75rem; font-size:0.8rem; background:#0ea5e9; color:#0f172a; font-weight:700;">Main Hub</button>
+          <span id="loggedInBadge" style="font-size:0.8rem; color:#cbd5e1;">Signed in as Admin</span>
         </div>
-        <div>
-          <label>Framework Subtype</label>
-          <select id="subType" onchange="renderSubtypeRules()"></select>
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <button id="btnNavAudit" type="button" style="padding:0.35rem 0.7rem; font-size:0.78rem; background:#334155;">Tamper Audit</button>
+          <button id="btnNavNetwork" type="button" style="padding:0.35rem 0.7rem; font-size:0.78rem; background:#334155;">LAN/VPN &amp; TLS</button>
+          <button id="btnLogout" type="button" style="padding:0.35rem 0.7rem; font-size:0.78rem; background:#991b1b;">Sign Out</button>
         </div>
       </div>
-      <div id="ruleDisplay" class="rule-box"></div>
 
-      <label>Organizational Matrix Wrapper (Optional Governance Gate)</label>
-      <select id="matrixWrapper"><option value="">None (Standard Execution Only)</option></select>
+      <!-- PAGE 2: MAIN HUB LANDING PAGE (First-time setup & re-login sandbox launcher) -->
+      <div id="page-hub">
+        <div class="card" style="text-align:center; padding:1.75rem 1.25rem;">
+          <h2 style="border:none; margin:0 0 0.35rem 0; color:#38bdf8; font-size:1.25rem;">PM Sandbox Command Center</h2>
+          <p style="font-size:0.84rem; color:#94a3b8; max-width:560px; margin:0 auto 1.35rem auto;">
+            Each Project Manager operates in an isolated sandbox. Start a new project setup or enter an existing sandboxed project workspace.
+          </p>
 
-      <label>Compatible Piecemeal Add-Ons</label>
-      <div id="addonsContainer" style="max-height:130px; overflow-y:auto;"></div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:1rem; max-width:760px; margin:0 auto; text-align:left;">
+            <!-- Prominent Setup Card -->
+            <div style="background:#0f172a; border:1px solid #334155; border-radius:10px; padding:1.15rem; display:flex; flex-direction:column; justify-content:space-between;">
+              <div>
+                <h3 style="margin:0 0 0.35rem 0; color:#f8fafc; font-size:1rem;">New Project Setup</h3>
+                <p style="margin:0 0 1rem 0; font-size:0.8rem; color:#94a3b8;">
+                  Configure methodology frameworks, charter &amp; scope baselines, communication plans, and solution architecture.
+                </p>
+              </div>
+              <button id="btnNewProjectSetup" type="button" style="width:100%; padding:0.65rem; font-weight:700;">
+                + Start Project Setup
+              </button>
+            </div>
 
-<button type="button" id="btnCreateProj" style="margin-top:0.75rem;">Create Signed Project</button>
-    <span id="composeStatus" style="font-size:0.8rem; margin-left:0.6rem;"></span>
+            <!-- Prominent Enter Workspace Card -->
+            <div style="background:#0f172a; border:1px solid #334155; border-radius:10px; padding:1.15rem; display:flex; flex-direction:column; justify-content:space-between;">
+              <div>
+                <h3 style="margin:0 0 0.35rem 0; color:#f8fafc; font-size:1rem;">Enter Existing Project Workspace</h3>
+                <label for="hubProjectJump" style="margin-top:0.25rem; font-size:0.76rem;">Select Your Sandboxed Project</label>
+                <select id="hubProjectJump" style="margin-bottom:0.85rem;"></select>
+              </div>
+              <button id="btnOpenWorkspace" type="button" class="btn-green" style="width:100%; padding:0.65rem; font-weight:700;">
+                Enter Project Workspace &rarr;
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+  
+        <!-- PAGE 1: PROJECT SETUP PAGE (Hidden after setup unless Edit Setup is clicked) -->
+    <div id="page-setup" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem; flex-wrap:wrap; gap:0.5rem;">
+        <div>
+          <h2 style="border:none; margin:0; padding:0; color:#38bdf8;">Project Setup &amp; Initiation Wizard</h2>
+          <span style="font-size:0.78rem; color:#94a3b8;">Configure methodology, governance plans (Section 4), and solution architecture (Section 5)</span>
+        </div>
+        <button id="btnCancelSetup" type="button" style="background:#334155; font-size:0.8rem;">Back to Project Workspace</button>
+      </div>
+
+      <!-- Setup Phase Tabs (Ready for Section 4 & Section 5 Modules) -->
+      <div style="display:flex; gap:0.4rem; margin-bottom:0.85rem; flex-wrap:wrap;">
+        <span class="badge-ok" style="padding:0.35rem 0.65rem;">Step 1: Methodology &amp; Framework (Active)</span>
+        <span style="background:#1e293b; border:1px dashed #475569; color:#94a3b8; border-radius:999px; padding:0.3rem 0.65rem; font-size:0.75rem;">Step 2: Charter, Comms &amp; Escalation Plan (Sec 4 — Phase 5/7)</span>
+        <span style="background:#1e293b; border:1px dashed #475569; color:#94a3b8; border-radius:999px; padding:0.3rem 0.65rem; font-size:0.75rem;">Step 3: Solution Design HLD/LLD &amp; Security (Sec 5 — Phase 5/8)</span>
+      </div>
+
+      <div class="card">
+        <h2>1. Methodology &amp; Framework Composer</h2>
+        <label>Project Name</label>
+        <input type="text" id="projName" placeholder="e.g., Core Billing Engine v2" />
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+          <div>
+            <label>Main Framework Category</label>
+            <select id="mainCategory" onchange="populateSubtypes()" oninput="populateSubtypes()"></select>
+          </div>
+          <div>
+            <label>Framework Subtype</label>
+            <select id="subType" onchange="renderSubtypeRules()"></select>
+          </div>
+        </div>
+        <div id="ruleDisplay" class="rule-box"></div>
+
+        <label>Organizational Matrix Wrapper (Optional Governance Gate)</label>
+        <select id="matrixWrapper"><option value="">None (Standard Execution Only)</option></select>
+
+        <label>Compatible Piecemeal Add-Ons</label>
+        <div id="addonsContainer" style="max-height:130px; overflow-y:auto;"></div>
+
+        <button type="button" id="btnCreateProj" style="margin-top:0.75rem;">Create Signed Project</button>
+        <span id="composeStatus" style="font-size:0.8rem; margin-left:0.6rem;"></span>
+      </div>
     </div>
 
+    <!-- PAGE 2: ACTIVE PROJECT WORKSPACE (#2 Shareholder Triage & #3 Active Project Board) -->
+    <div id="page-workspace">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem; flex-wrap:wrap; gap:0.5rem;">
+        <span style="font-size:0.82rem; color:#94a3b8;">Active Project Execution &amp; Shareholder Triage</span>
+        <button id="btnWorkspaceEditSetup" type="button" style="background:#334155; font-size:0.78rem; padding:0.35rem 0.7rem;">Edit Project Setup</button>
+      </div>
     <!-- RIGHT: Shareholder Triage & Promotion -->
         <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -174,7 +311,7 @@
       <p style="font-size:0.78rem; color:#94a3b8; margin:0.35rem 0 0.65rem;">Promote approved shareholder tickets directly onto the active project board below.</p>
       <div id="ticketQueue" style="max-height:360px; overflow-y:auto;"></div>
     </div>
-  </div>
+  
   <!-- BOTTOM FULL-WIDTH: Interactive Kanban / Waterfall / Matrix Board & ROADMAP.md Export -->
   <div class="card">
     <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem; border-bottom:1px solid #334155; padding-bottom:0.65rem;">
@@ -212,12 +349,75 @@
         <input type="text" id="newTaskOwner" placeholder="Optional (e.g., QA Lead)" />
       </div>
         <button type="button" id="btnAddTask">+ Add Item</button>
-
     </div>
-
     <div id="boardColumns" class="board-cols"></div>
   </div>
 </div>
+    <!-- PAGE 5: TAMPER AUDIT & ENCRYPTED BACKUP -->
+    <div id="page-audit" style="display:none;">
+      <div class="card audit-card">
+        <div class="audit-header">
+          <div>
+            <h2 style="border:none; margin:0; padding:0;">Cryptographic Tamper-Audit Ledger (HMAC-SHA256)</h2>
+            <span id="audit-summary" style="font-size:0.8rem; color:#94a3b8;">Scanning hash chains...</span>
+          </div>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button id="backup-vault-btn" type="button" class="btn-green">Export Encrypted Backup (.zip)</button>
+            <button id="refresh-audit-btn" type="button">Re-Verify Chain</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>Chain</th>
+                <th>Block #</th>
+                <th>Record ID</th>
+                <th>Record Summary</th>
+                <th>Timestamp</th>
+                <th>Prev Hash</th>
+                <th>Record Hash</th>
+                <th>Integrity Status</th>
+              </tr>
+            </thead>
+            <tbody id="audit-table-body">
+              <tr><td colspan="8" style="color:#94a3b8;">No signed blocks recorded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- PAGE 6: LAN / VPN NETWORK & TLS INSPECTOR -->
+    <div id="page-network" style="display:none;">
+      <div class="card audit-card">
+        <div class="audit-header">
+          <div>
+            <h2 style="border:none; margin:0; padding:0;">LAN / VPN Network Isolation Inspector (:8443)</h2>
+            <span id="net-summary" style="font-size:0.8rem; color:#94a3b8;">Inspecting host network interfaces...</span>
+          </div>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button id="gen-tls-btn" type="button" class="btn-green">Generate Local TLS/HTTPS Cert</button>
+            <button id="refresh-net-btn" type="button">Scan Interfaces</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>Adapter / Interface</th>
+                <th>IPv4 Address</th>
+                <th>Network Zone</th>
+                <th>Portal Boundary Policy</th>
+              </tr>
+            </thead>
+            <tbody id="net-table-body">
+              <tr><td colspan="4" style="color:#94a3b8;">Scanning interfaces...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
 
 <script>
   const { invoke } = window.__TAURI__.core;
@@ -329,6 +529,7 @@
       statusEl.textContent = `Created "${proj.name}"`;
       document.getElementById('projName').value = '';
       await loadProjects(proj.id);
+      showWorkspacePage("page-workspace");
     } catch (err) {
       statusEl.style.color = '#f87171';
       statusEl.textContent = String(err);
@@ -337,8 +538,7 @@
     }
   }
 
-
-  async function loadProjects(selectId = null) {
+    async function loadProjects(selectId = null) {
     projectsCache = await invoke('list_projects');
     const sel = document.getElementById('activeProjectSelect');
     sel.innerHTML = projectsCache.length === 0
@@ -346,6 +546,7 @@
       : projectsCache.map(p => `<option value="${p.id}">${p.name} (${p.primary_framework_id})</option>`).join('');
     if (selectId) sel.value = selectId;
     await loadActiveBoard();
+    syncHubProjectDropdown();
   }
 
     async function loadActiveBoard() {
@@ -565,11 +766,173 @@
     }
   }
 
-    init();
-    initPortalToggle();
-    initCopyPortalUrl();
-    initAuditInspector();
-    initNetworkInspector();
+    let workspaceBooted = false;
+    let pendingUser = "";
+    let pendingTempPass = "";
+
+    function showAuthError(msg) {
+      const box = document.getElementById("authErrorBox");
+      box.style.display = "block";
+      box.textContent = String(msg);
+    }
+
+    function clearAuthError() {
+      const box = document.getElementById("authErrorBox");
+      box.style.display = "none";
+      box.textContent = "";
+    }
+
+    async function unlockWorkspace(session) {
+      clearAuthError();
+      document.getElementById("authScreen").style.display = "none";
+      document.getElementById("appShell").style.display = "block";
+      document.getElementById("loggedInBadge").textContent =
+        `Signed in as ${session.display_name} (${session.role})`;
+
+      const reviewerInput = document.getElementById("reviewer-name-input");
+      if (reviewerInput && !reviewerInput.value) {
+        reviewerInput.value = session.display_name;
+      }
+
+      if (!workspaceBooted) {
+        workspaceBooted = true;
+        await init();
+        initPortalToggle();
+        initCopyPortalUrl();
+        await initAuditInspector();
+        await initNetworkInspector();
+        wireNavigationHub();
+      } else {
+        await loadProjects();
+      }
+      syncHubProjectDropdown();
+      showWorkspacePage("page-hub");
+    }
+
+    function syncHubProjectDropdown() {
+      const mainSel = document.getElementById("activeProjectSelect");
+      const hubSel = document.getElementById("hubProjectJump");
+      if (mainSel && hubSel) {
+        hubSel.innerHTML = mainSel.innerHTML;
+        hubSel.value = mainSel.value;
+      }
+    }
+
+     function showWorkspacePage(pageId) {
+      const pages = ["page-hub", "page-setup", "page-workspace", "page-audit", "page-network"];
+      pages.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.style.display = (id === pageId) ? "block" : "none";
+        }
+      });
+    }
+
+    function wireNavigationHub() {
+      showWorkspacePage("page-hub");
+
+      document.getElementById("btnGoMainHub")?.addEventListener("click", () => {
+        syncHubProjectDropdown();
+        showWorkspacePage("page-hub");
+      });
+
+      document.getElementById("btnOpenWorkspace")?.addEventListener("click", async () => {
+        const hubSel = document.getElementById("hubProjectJump");
+        const mainSel = document.getElementById("activeProjectSelect");
+        if (!hubSel || !hubSel.value) {
+          alert("No project selected yet. Click '+ Start Project Setup' to create your first sandboxed project.");
+          return;
+        }
+        if (mainSel) {
+          mainSel.value = hubSel.value;
+          await loadActiveBoard();
+        }
+        showWorkspacePage("page-workspace");
+      });
+
+      document.getElementById("btnNewProjectSetup")?.addEventListener("click", () => {
+        showWorkspacePage("page-setup");
+      });
+
+      document.getElementById("btnWorkspaceEditSetup")?.addEventListener("click", () => {
+        showWorkspacePage("page-setup");
+      });
+
+      document.getElementById("btnCancelSetup")?.addEventListener("click", () => {
+        if (projectsCache && projectsCache.length > 0) {
+          showWorkspacePage("page-workspace");
+        } else {
+          showWorkspacePage("page-hub");
+        }
+      });
+
+      document.getElementById("btnNavAudit")?.addEventListener("click", async () => {
+        await refreshAuditLedger();
+        showWorkspacePage("page-audit");
+      });
+
+      document.getElementById("btnNavNetwork")?.addEventListener("click", async () => {
+        await refreshNetworkInspector();
+        showWorkspacePage("page-network");
+      });
+
+      document.getElementById("btnLogout")?.addEventListener("click", async () => {
+        await invoke("logout_user");
+        workspaceBooted = false;
+        document.getElementById("appShell").style.display = "none";
+        document.getElementById("authScreen").style.display = "flex";
+        document.getElementById("loginPassword").value = "";
+        document.getElementById("loginForm").style.display = "block";
+        document.getElementById("firstLoginForm").style.display = "none";
+      });
+    }
+
+        document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearAuthError();
+      const username = document.getElementById("loginUsername").value;
+      const password = document.getElementById("loginPassword").value;
+
+      try {
+        const session = await invoke("login_user", { username, password });
+        if (session.must_change_password) {
+          pendingUser = session.username;
+          pendingTempPass = password;
+          document.getElementById("loginForm").style.display = "none";
+          document.getElementById("firstLoginForm").style.display = "block";
+        } else {
+          await unlockWorkspace(session);
+        }
+      } catch (err) {
+        showAuthError(err);
+      }
+    });
+
+    document.getElementById("firstLoginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearAuthError();
+      const displayName = document.getElementById("firstDisplayName").value;
+      const newPassword = document.getElementById("newAdminPassword").value;
+      const confirm = document.getElementById("confirmAdminPassword").value;
+
+      if (newPassword !== confirm) {
+        showAuthError("New passwords do not match.");
+        return;
+      }
+
+      try {
+        const session = await invoke("change_own_password", {
+          username: pendingUser,
+          currentPassword: pendingTempPass,
+          newPassword,
+          displayName
+        });
+        pendingTempPass = "";
+        await unlockWorkspace(session);
+      } catch (err) {
+        showAuthError(err);
+      }
+    });
 
     async function refreshNetworkInspector() {
       const summaryEl = document.getElementById("net-summary");
@@ -610,26 +973,25 @@
       if (btn) {
         btn.addEventListener("click", refreshNetworkInspector);
       }
+      const tlsBtn = document.getElementById("gen-tls-btn");
+      if (tlsBtn) {
+        tlsBtn.addEventListener("click", async () => {
+          const summaryEl = document.getElementById("net-summary");
+          try {
+            const cert = await invoke("generate_local_tls_cert");
+            await refreshNetworkInspector();
+            if (summaryEl) {
+              summaryEl.style.color = "#6ee7b7";
+              summaryEl.textContent = `✓ TLS Cert Active (${cert.san_entries.join(", ")} • SHA-256 ${cert.fingerprint_short}) — Restart Portal to apply HTTPS`;
+            }
+          } catch (err) {
+            alert(`TLS Certificate Error: ${err}`);
+          }
+        });
+      }
     }
 
-   const tlsBtn = document.getElementById("gen-tls-btn");
-   if (tlsBtn) {
-     tlsBtn.addEventListener("click", async () => {
-       const summaryEl = document.getElementById("net-summary");
-       try {
-         const cert = await invoke("generate_local_tls_cert");
-         await refreshNetworkInspector();
-         if (summaryEl) {
-           summaryEl.style.color = "#6ee7b7";
-           summaryEl.textContent = `✓ TLS Cert Active (${cert.san_entries.join(", ")} • SHA-256 ${cert.fingerprint_short}) — Restart Portal to apply HTTPS`;
-         }
-       } catch (err) {
-         alert(`TLS Certificate Error: ${err}`);
-       }
-     });
-   }
-
-    async function refreshPortalUI(status) {
+        async function refreshPortalUI(status) {
       const indicator = document.getElementById("portal-indicator");
       const label = document.getElementById("portal-label");
       const btn = document.getElementById("toggle-portal-btn");
@@ -735,7 +1097,6 @@
       if (btn) {
         btn.addEventListener("click", refreshAuditLedger);
       }
-    }
       const backupBtn = document.getElementById("backup-vault-btn");
       if (backupBtn) {
         backupBtn.addEventListener("click", async () => {
@@ -751,9 +1112,7 @@
           }
         });
       }
-
+    }
   </script>
 </body>
 </html>
-
-

@@ -43,6 +43,8 @@ pub struct FrameworkSubtype {
 pub struct ProjectConfig {
     pub id: Uuid,
     pub name: String,
+    #[serde(default)]
+    pub owner_username: String,
     pub primary_framework_id: String,
     pub matrix_wrapper_id: Option<String>,
     pub attached_addons: Vec<AttachedAddon>,

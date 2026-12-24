@@ -66,7 +66,7 @@ Build a cross-platform (**Windows, Linux, macOS**), tamper-resistant project dev
 ## Phase 5: Authentication, Workspace Navigation & Access Control (v1.1.0)
 **Goal:** Introduce workstation authentication, multi-page workspace navigation, and granular team member onboarding/revocation.
 
-- [ ] **Workstation Login & Navigation Hub:**
+- [X] **Workstation Login & Navigation Hub:**
   - Build a Login Page with default credentials (`User = Admin` / `Password = Admin`) and mandatory/guided password change on first login
 
 - [ ] **Simple & Intuitive Progressive-Disclosure GUI ("Guided Mode" vs. "Full PM Mode"):**
@@ -76,7 +76,6 @@ Build a cross-platform (**Windows, Linux, macOS**), tamper-resistant project dev
 - [ ] **Automated Ticket Routing & System Trend Analytics:**
   - **Rule-Based Ticket Auto-Routing:** Automatically route incoming `TCK-XXXXXX` shareholder/help-desk tickets to the appropriate subteam or functional owner based on category, priority, or project tag while keeping the submitter updated throughout resolution
   - **Ticket Performance & Post-Change Trend Reports:** Generate visual reports tracking ticket volume, resolution speed, recurring bottlenecks, and pre/post-upgrade issue reduction rates
-
   - Route authenticated users to a central **Main Navigation Hub** with link buttons to all workspace modules (Project Setup, Active Board, Governance & Audit, Team Directory, Org Chart, RAM, Whiteboard, Business Case)
   - Display an active project quick-switch bar on the Main Hub once a project is configured to jump directly into editing specific project modules
  
@@ -100,16 +99,16 @@ Build a cross-platform (**Windows, Linux, macOS**), tamper-resistant project dev
   - **Project Exclusions (Out of Scope):** Targeted scope-creep boundary log highlighting adjacent systems and historically contested processes
   - **Dynamic Assumptions & Constraints Tracker:** Living log allowing items to promote/demote cleanly between **Assumptions** and **Constraints** as assumptions are proven true (becoming constraints) or unproven constraints are reclassified
 
-- [ ] **Team Member Directory & Onboarding System:**
+- [X] **Team Member Directory & Onboarding System:**
   - Build a Team Member management module starting with **Name** and **Email Address** (used as username)
   - Capture full member profile metadata: **Position**, **Core/Extended status**, **Availability**, **Subteam or Grouping**, **Project Responsibilities**, **Preferred Contact Methods**, **Manager**, and **Organization**
   - Add a **Send Secure Onboarding Invite** button generating a secure setup link so team members can configure their `desktop-app` viewer, set their password, and enroll **2FA via an authenticator app (TOTP)**
 
-- [ ] **Instant Access Revocation Slider:**
+- [X] **Instant Access Revocation Slider:**
   - Add an active/disabled **Access Slider Toggle** next to each team member to immediately revoke workspace and portal access when their role on the project ends
   - **Global Distribution, Accessibility & Tech-Constraint Preferences:** Capture each member's **Home Time Zone & Working Hours**, **Preferred Language & Captioning/Interpreter Needs**, **Bandwidth/Hardware Mode** (e.g., audio-only/low-bandwidth mode or storm/power-outage async fallback), and **Communication Style Preferences** (e.g., written async vs. live discussion or private 1-on-1 issue escalation)
 
-- [ ] **Least-Privilege RBAC, MFA & Personnel Security Clearance Engine (*Sections 5.2.6 & 5.2.7*):**
+- [X] **Least-Privilege RBAC, MFA & Personnel Security Clearance Engine (*Sections 5.2.6 & 5.2.7*):**
   - **Three-Tier Least-Privilege Role Matrix (*Viewer, Editor, Administrator*):** Enforce granular role-based access control across all workspace modules—restricting **Viewers** (e.g., external stakeholders) to read-only dashboards/models, **Editors** (core team members) to editing tasks/diagrams/groups, and **Administrators** (PM + designated proxies) to user management, organization settings, and key rotation
   - **Multi-Factor Authentication (MFA) & Directory/LDAP Sync:** Require at least two authentication factors across *Something You Know* (password/PIN), *Something You Have* (TOTP authenticator app, smart card, or YubiKey hardware token), and *Something You Are* (OS biometrics), with optional corporate **LDAP / SSO** directory binding
   - **Background Screening & Security Clearance Level Gating:** Record pre-project **Background Screening** completion and organizational/national security **Clearance Levels** (*Public/Unclassified*, *Confidential*, *Secret*, *Top Secret*, and *Sensitive Compartmented Information [SCI]*) on each Team Member profile—automatically blocking assignment or file access on clearance-mandated projects unless the member holds the required clearance level

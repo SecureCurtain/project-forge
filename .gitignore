@@ -29,3 +29,5 @@ portal_cert.pem
 portal_key.pem
 
 users_vault.json
+
+team_directory.json

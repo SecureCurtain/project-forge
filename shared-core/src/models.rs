@@ -151,3 +151,61 @@ pub struct ReviewerSignature {
     pub prev_hash: String,
     pub record_hash: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum AccessRole {
+    Viewer,
+    Editor,
+    Administrator,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SecurityClearance {
+    Unclassified,
+    Confidential,
+    Secret,
+    TopSecret,
+    SCI,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum MembershipTier {
+    Core,
+    Extended,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct GlobalPreferences {
+    pub time_zone: String,
+    pub working_hours: String,
+    pub preferred_language: String,
+    pub accessibility_needs: String,
+    pub bandwidth_mode: String,
+    pub communication_style: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TeamMember {
+    pub id: Uuid,
+    pub project_id: Option<Uuid>,
+    pub name: String,
+    pub email: String,
+    pub access_role: AccessRole,
+    pub position: String,
+    pub membership_tier: MembershipTier,
+    pub availability: String,
+    pub subteam: String,
+    pub responsibilities: String,
+    pub preferred_contact: String,
+    pub manager: String,
+    pub organization: String,
+    pub global_prefs: GlobalPreferences,
+    pub background_screened: bool,
+    pub clearance_level: SecurityClearance,
+    pub active_access: bool,
+    pub invite_token: Option<String>,
+    pub totp_secret_b32: Option<String>,
+    pub totp_enrolled: bool,
+    pub created_at: DateTime<Utc>,
+    pub record_hash: String,
+}

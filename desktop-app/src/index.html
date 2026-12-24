@@ -120,6 +120,43 @@
     .hub-tile-title { font-weight: 700; font-size: 0.88rem; color: #f8fafc; display: block; }
     .hub-tile-sub { font-size: 0.74rem; color: #94a3b8; display: block; margin-top: 0.2rem; }
 
+        /* Instant Access Revocation Slider */
+    .access-switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+      margin: 0;
+    }
+    .access-switch input { opacity: 0; width: 0; height: 0; }
+    .access-slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: #991b1b;
+      transition: .2s;
+      border-radius: 24px;
+      border: 1px solid #ef4444;
+    }
+    .access-slider:before {
+      position: absolute;
+      content: "";
+      height: 16px;
+      width: 16px;
+      left: 3px;
+      bottom: 3px;
+      background-color: #f8fafc;
+      transition: .2s;
+      border-radius: 50%;
+    }
+    .access-switch input:checked + .access-slider {
+      background-color: #065f46;
+      border-color: #10b981;
+    }
+    .access-switch input:checked + .access-slider:before {
+      transform: translateX(20px);
+    }
+
   </style>
 </head>
 <body>
@@ -134,7 +171,7 @@
 
       <div id="authErrorBox" class="auth-error"></div>
 
-      <!-- Standard Login Form -->
+      
       <form id="loginForm" class="auth-form">
         <label for="loginUsername">Username</label>
         <input type="text" id="loginUsername" value="Admin" autocomplete="username" required />
@@ -145,6 +182,65 @@
         <button type="submit" style="width:100%; margin-top:1rem; padding:0.65rem;">
           Sign In to Workspace
         </button>
+      </form>
+
+      <!-- Mandatory First-Login Password Change Form -->
+      <form id="firstLoginForm" class="auth-form" style="display:none;">
+        <div style="background:rgba(245,158,11,0.12); border:1px solid #f59e0b; color:#fcd34d; padding:0.6rem; border-radius:8px; font-size:0.78rem; margin-bottom:0.75rem;">
+          <strong>First-Login Security Policy:</strong> You must change the default Admin password before accessing any workspace modules.
+        </div>
+
+         <!-- Standard Login Form -->
+      <form id="loginForm" class="auth-form">
+        <label for="loginUsername">Username or Email</label>
+        <input type="text" id="loginUsername" value="Admin" autocomplete="username" required />
+
+        <label for="loginPassword">Password</label>
+        <input type="password" id="loginPassword" placeholder="Enter password..." autocomplete="current-password" required />
+
+        <div id="totpLoginWrap" style="display:none;">
+          <label for="loginTotpCode">6-Digit Authenticator App Code (2FA)</label>
+          <input type="text" id="loginTotpCode" maxlength="6" placeholder="123456" autocomplete="one-time-code" />
+        </div>
+
+        <button type="submit" style="width:100%; margin-top:1rem; padding:0.65rem;">
+          Sign In to Workspace
+        </button>
+
+        <div style="margin-top:0.85rem; text-align:center;">
+          <button type="button" id="btnShowOnboarding" style="background:transparent; border:none; color:#38bdf8; font-size:0.78rem; text-decoration:underline; cursor:pointer; padding:0;">
+            Have a Team Invite Token? Set Password &amp; Enroll 2FA
+          </button>
+        </div>
+      </form>
+
+      <!-- Team Member Invite Onboarding & TOTP 2FA Enrollment Form -->
+      <form id="onboardingForm" class="auth-form" style="display:none;">
+        <div style="background:rgba(14,165,233,0.12); border:1px solid #0ea5e9; color:#7dd3fc; padding:0.6rem; border-radius:8px; font-size:0.78rem; margin-bottom:0.75rem;">
+          <strong>Team Member Onboarding:</strong> Enter your invited email, one-time invite token, new password, and the 6-digit code from your authenticator app.
+        </div>
+
+        <label for="onboardEmail">Invited Email Address</label>
+        <input type="email" id="onboardEmail" placeholder="name@company.com" required />
+
+        <label for="onboardToken">One-Time Invite Token</label>
+        <input type="text" id="onboardToken" placeholder="PF-INV-XXXXXXXX" required />
+
+        <label for="onboardPassword">Create Password (min 8 characters)</label>
+        <input type="password" id="onboardPassword" placeholder="Choose strong password..." required />
+
+        <label for="onboardTotpCode">6-Digit Authenticator App Code</label>
+        <input type="text" id="onboardTotpCode" maxlength="6" placeholder="123456" required />
+
+        <button type="submit" class="btn-green" style="width:100%; margin-top:1rem; padding:0.65rem;">
+          Complete Onboarding &amp; Enter Workspace
+        </button>
+
+        <div style="margin-top:0.75rem; text-align:center;">
+          <button type="button" id="btnBackToLogin" style="background:transparent; border:none; color:#94a3b8; font-size:0.78rem; text-decoration:underline; cursor:pointer; padding:0;">
+            &larr; Back to Standard Sign In
+          </button>
+        </div>
       </form>
 
       <!-- Mandatory First-Login Password Change Form -->
@@ -205,6 +301,7 @@
           <span id="loggedInBadge" style="font-size:0.8rem; color:#cbd5e1;">Signed in as Admin</span>
         </div>
         <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <button id="btnNavTeam" type="button" style="padding:0.35rem 0.7rem; font-size:0.78rem; background:#334155;">Team Directory</button>
           <button id="btnNavAudit" type="button" style="padding:0.35rem 0.7rem; font-size:0.78rem; background:#334155;">Tamper Audit</button>
           <button id="btnNavNetwork" type="button" style="padding:0.35rem 0.7rem; font-size:0.78rem; background:#334155;">LAN/VPN &amp; TLS</button>
           <button id="btnLogout" type="button" style="padding:0.35rem 0.7rem; font-size:0.78rem; background:#991b1b;">Sign Out</button>
@@ -413,6 +510,156 @@
             </thead>
             <tbody id="net-table-body">
               <tr><td colspan="4" style="color:#94a3b8;">Scanning interfaces...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <!-- PAGE 7: TEAM MEMBER DIRECTORY, RBAC, CLEARANCE & TOTP ONBOARDING -->
+    <div id="page-team" style="display:none;">
+      <!-- Onboarding Invite Secret Banner (Appears when generating an invite) -->
+      <div id="inviteResultBanner" class="card" style="display:none; border-color:#0ea5e9; background:#0f2942;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong style="color:#38bdf8;">Secure Onboarding Invite &amp; 2FA Authenticator Setup</strong>
+          <button type="button" onclick="document.getElementById('inviteResultBanner').style.display='none'" style="background:#334155; padding:0.2rem 0.55rem; font-size:0.75rem;">Close</button>
+        </div>
+        <p id="inviteBannerText" style="font-size:0.82rem; color:#e2e8f0; margin:0.4rem 0 0 0;"></p>
+      </div>
+
+      <!-- Add / Edit Team Member Form -->
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+          <h2 style="border:none; margin:0; padding:0;">Team Member Directory &amp; Access Control</h2>
+          <span style="font-size:0.78rem; color:#94a3b8;">Least-Privilege RBAC, Global Preferences &amp; Clearance Gating</span>
+        </div>
+
+        <form id="teamMemberForm" style="margin-top:0.85rem;">
+          <input type="hidden" id="tmId" value="" />
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:0.65rem;">
+            <div>
+              <label style="margin-top:0;">Full Name *</label>
+              <input type="text" id="tmName" placeholder="e.g., Maya Lin" required />
+            </div>
+            <div>
+              <label style="margin-top:0;">Email Address (Login Username) *</label>
+              <input type="email" id="tmEmail" placeholder="maya.lin@company.com" required />
+            </div>
+            <div>
+              <label style="margin-top:0;">System Access Role (RBAC)</label>
+              <select id="tmRole">
+                <option value="Viewer">Viewer (Read-Only Dashboards)</option>
+                <option value="Editor" selected>Editor (Tasks, Boards &amp; Docs)</option>
+                <option value="Administrator">Administrator (Users &amp; Settings)</option>
+              </select>
+            </div>
+            <div>
+              <label style="margin-top:0;">Position / Title</label>
+              <input type="text" id="tmPosition" placeholder="e.g., Lead Systems Engineer" />
+            </div>
+            <div>
+              <label style="margin-top:0;">Membership Tier</label>
+              <select id="tmTier">
+                <option value="Core">Core Team Member</option>
+                <option value="Extended">Extended / SME Contributor</option>
+              </select>
+            </div>
+            <div>
+              <label style="margin-top:0;">Availability &amp; Allocation</label>
+              <input type="text" id="tmAvailability" placeholder="e.g., 100% FTE / M-F 9-5" />
+            </div>
+            <div>
+              <label style="margin-top:0;">Subteam or Grouping</label>
+              <input type="text" id="tmSubteam" placeholder="e.g., Backend &amp; Security" />
+            </div>
+            <div>
+              <label style="margin-top:0;">Project Responsibilities</label>
+              <input type="text" id="tmResponsibilities" placeholder="e.g., API architecture &amp; code review" />
+            </div>
+            <div>
+              <label style="margin-top:0;">Preferred Contact Method</label>
+              <input type="text" id="tmContact" placeholder="e.g., Encrypted Chat / Email" />
+            </div>
+            <div>
+              <label style="margin-top:0;">Reporting Manager</label>
+              <input type="text" id="tmManager" placeholder="e.g., Director of Engineering" />
+            </div>
+            <div>
+              <label style="margin-top:0;">Organization / Department</label>
+              <input type="text" id="tmOrg" placeholder="e.g., SecureCurtain Core" />
+            </div>
+            <div>
+              <label style="margin-top:0;">Assigned Project Scope</label>
+              <select id="tmProjectScope">
+                <option value="">All Sandbox Projects (Global)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Global Distribution, Accessibility & Security Clearance Row -->
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:0.65rem; margin-top:0.65rem; padding-top:0.65rem; border-top:1px solid #334155;">
+            <div>
+              <label style="margin-top:0;">Time Zone &amp; Working Hours</label>
+              <input type="text" id="tmTimezone" placeholder="e.g., America/Denver (08:00-17:00)" />
+            </div>
+            <div>
+              <label style="margin-top:0;">Language &amp; Captioning/Interpreter Needs</label>
+              <input type="text" id="tmLang" placeholder="e.g., English (Live Captions Preferred)" />
+            </div>
+            <div>
+              <label style="margin-top:0;">Bandwidth / Hardware Mode</label>
+              <input type="text" id="tmBandwidth" placeholder="e.g., Standard / Low-Bandwidth Async" />
+            </div>
+            <div>
+              <label style="margin-top:0;">Communication Style Preference</label>
+              <input type="text" id="tmCommStyle" placeholder="e.g., Written Async / 1-on-1 Escalation" />
+            </div>
+            <div>
+              <label style="margin-top:0;">Security Clearance Level</label>
+              <select id="tmClearance">
+                <option value="Unclassified">Unclassified / Public</option>
+                <option value="Confidential">Confidential</option>
+                <option value="Secret">Secret</option>
+                <option value="TopSecret">Top Secret</option>
+                <option value="SCI">Sensitive Compartmented Info (SCI)</option>
+              </select>
+            </div>
+            <div style="display:flex; align-items:center; gap:0.5rem; padding-top:1.15rem;">
+              <input type="checkbox" id="tmScreened" style="width:auto;" />
+              <label for="tmScreened" style="margin:0; font-size:0.8rem; color:#cbd5e1;">Background Screening Verified</label>
+            </div>
+          </div>
+
+          <div style="margin-top:0.85rem; display:flex; gap:0.5rem; align-items:center;">
+            <button type="submit" class="btn-green">Save Team Member</button>
+            <button type="button" id="btnResetTeamForm" style="background:#334155;">Clear Form</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Active Directory Table with Invite & Instant Revocation Slider -->
+      <div class="card audit-card">
+        <div class="audit-header">
+          <div>
+            <h2 style="border:none; margin:0; padding:0;">Registered Team Members &amp; Instant Access Control</h2>
+            <span id="teamSummary" style="font-size:0.8rem; color:#94a3b8;">Loading directory...</span>
+          </div>
+          <button type="button" id="btnRefreshTeam">Refresh Directory</button>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>Member &amp; Email</th>
+                <th>RBAC Role &amp; Tier</th>
+                <th>Position &amp; Subteam</th>
+                <th>Clearance &amp; Screening</th>
+                <th>2FA / Onboarding</th>
+                <th>Access Slider</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="teamTableBody">
+              <tr><td colspan="7" style="color:#94a3b8;">No team members registered yet.</td></tr>
             </tbody>
           </table>
         </div>
@@ -819,7 +1066,7 @@
     }
 
      function showWorkspacePage(pageId) {
-      const pages = ["page-hub", "page-setup", "page-workspace", "page-audit", "page-network"];
+      const pages = ["page-hub", "page-setup", "page-workspace", "page-audit", "page-network", "page-team"];
       pages.forEach(id => {
         const el = document.getElementById(id);
         if (el) {
@@ -830,6 +1077,70 @@
 
     function wireNavigationHub() {
       showWorkspacePage("page-hub");
+
+    document.getElementById("btnShowOnboarding")?.addEventListener("click", () => {
+      clearAuthError();
+      document.getElementById("loginForm").style.display = "none";
+      document.getElementById("onboardingForm").style.display = "block";
+    });
+
+    document.getElementById("btnBackToLogin")?.addEventListener("click", () => {
+      clearAuthError();
+      document.getElementById("onboardingForm").style.display = "none";
+      document.getElementById("loginForm").style.display = "block";
+    });
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearAuthError();
+      const username = document.getElementById("loginUsername").value;
+      const password = document.getElementById("loginPassword").value;
+      const totpCode = document.getElementById("loginTotpCode")?.value || null;
+
+      try {
+        const session = await invoke("login_user", { username, password, totpCode });
+        if (session.totp_required) {
+          document.getElementById("totpLoginWrap").style.display = "block";
+          showAuthError("2FA Required: Enter the 6-digit code from your authenticator app.");
+          return;
+        }
+        if (session.must_change_password) {
+          pendingUser = session.username;
+          pendingTempPass = password;
+          document.getElementById("loginForm").style.display = "none";
+          document.getElementById("firstLoginForm").style.display = "block";
+        } else {
+          document.getElementById("totpLoginWrap").style.display = "none";
+          document.getElementById("loginTotpCode").value = "";
+          await unlockWorkspace(session);
+        }
+      } catch (err) {
+        showAuthError(err);
+      }
+    });
+
+    document.getElementById("onboardingForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearAuthError();
+      const email = document.getElementById("onboardEmail").value;
+      const inviteToken = document.getElementById("onboardToken").value;
+      const newPassword = document.getElementById("onboardPassword").value;
+      const totpCode = document.getElementById("onboardTotpCode").value;
+
+      try {
+        const session = await invoke("complete_member_onboarding", {
+          email,
+          inviteToken,
+          newPassword,
+          totpCode
+        });
+        document.getElementById("onboardingForm").style.display = "none";
+        document.getElementById("loginForm").style.display = "block";
+        await unlockWorkspace(session);
+      } catch (err) {
+        showAuthError(err);
+      }
+    });
 
       document.getElementById("btnGoMainHub")?.addEventListener("click", () => {
         syncHubProjectDropdown();
@@ -870,6 +1181,11 @@
         await refreshAuditLedger();
         showWorkspacePage("page-audit");
       });
+
+      document.getElementById("btnNavTeam")?.addEventListener("click", async () => {
+     await refreshTeamDirectory();
+     showWorkspacePage("page-team");
+   });
 
       document.getElementById("btnNavNetwork")?.addEventListener("click", async () => {
         await refreshNetworkInspector();
@@ -1113,6 +1429,162 @@
         });
       }
     }
+    let teamMembersCache = [];
+
+    function resetTeamForm() {
+      document.getElementById("tmId").value = "";
+      document.getElementById("teamMemberForm").reset();
+      document.getElementById("tmRole").value = "Editor";
+      document.getElementById("tmTier").value = "Core";
+      document.getElementById("tmClearance").value = "Unclassified";
+    }
+
+    function editTeamMember(id) {
+      const m = teamMembersCache.find(x => x.id === id);
+      if (!m) return;
+      document.getElementById("tmId").value = m.id;
+      document.getElementById("tmName").value = m.name;
+      document.getElementById("tmEmail").value = m.email;
+      document.getElementById("tmRole").value = m.access_role;
+      document.getElementById("tmPosition").value = m.position;
+      document.getElementById("tmTier").value = m.membership_tier;
+      document.getElementById("tmAvailability").value = m.availability;
+      document.getElementById("tmSubteam").value = m.subteam;
+      document.getElementById("tmResponsibilities").value = m.responsibilities;
+      document.getElementById("tmContact").value = m.preferred_contact;
+      document.getElementById("tmManager").value = m.manager;
+      document.getElementById("tmOrg").value = m.organization;
+      document.getElementById("tmProjectScope").value = m.project_id || "";
+      document.getElementById("tmTimezone").value = m.global_prefs?.time_zone || "";
+      document.getElementById("tmLang").value = m.global_prefs?.preferred_language || "";
+      document.getElementById("tmBandwidth").value = m.global_prefs?.bandwidth_mode || "";
+      document.getElementById("tmCommStyle").value = m.global_prefs?.communication_style || "";
+      document.getElementById("tmClearance").value = m.clearance_level;
+      document.getElementById("tmScreened").checked = !!m.background_screened;
+    }
+
+    async function sendMemberInvite(id) {
+      try {
+        const res = await invoke("generate_member_invite", { memberId: id });
+        const banner = document.getElementById("inviteResultBanner");
+        const text = document.getElementById("inviteBannerText");
+        banner.style.display = "block";
+        text.innerHTML = `
+          Share these one-time credentials securely with <strong>${res.email}</strong>:<br/>
+          &bull; <strong>Invite Token:</strong> <code style="color:#34d399;">${res.invite_token}</code><br/>
+          &bull; <strong>2FA Authenticator Setup Key (Base32):</strong> <code style="color:#fbbf24;">${res.totp_secret_b32}</code><br/>
+          <span style="font-size:0.76rem; color:#94a3b8;">Have the team member add this setup key to Google Authenticator, Authy, or 1Password, then click "Have a Team Invite Token?" on the Login Screen.</span>
+        `;
+        await refreshTeamDirectory();
+      } catch (err) {
+        alert(`Invite Error: ${err}`);
+      }
+    }
+
+    async function handleAccessSlider(id, isChecked) {
+      const reviewerName = document.getElementById("reviewer-name-input")?.value || "Administrator";
+      try {
+        await invoke("toggle_member_access", {
+          memberId: id,
+          activeAccess: isChecked,
+          reviewerName
+        });
+        await refreshTeamDirectory();
+      } catch (err) {
+        alert(`Access Toggle Error: ${err}`);
+        await refreshTeamDirectory();
+      }
+    }
+
+    async function refreshTeamDirectory() {
+      const scopeSel = document.getElementById("tmProjectScope");
+      if (scopeSel && projectsCache) {
+        const prev = scopeSel.value;
+        scopeSel.innerHTML = `<option value="">All Sandbox Projects (Global)</option>` +
+          projectsCache.map(p => `<option value="${p.id}">${p.name}</option>`).join("");
+        scopeSel.value = prev;
+      }
+
+      teamMembersCache = await invoke("list_team_members");
+      const summaryEl = document.getElementById("teamSummary");
+      const tbody = document.getElementById("teamTableBody");
+      const activeCount = teamMembersCache.filter(m => m.active_access).length;
+      if (summaryEl) {
+        summaryEl.textContent = `Total Members: ${teamMembersCache.length} • Active Access: ${activeCount} • Revoked: ${teamMembersCache.length - activeCount}`;
+      }
+      if (!tbody) return;
+
+      if (teamMembersCache.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" style="color:#94a3b8;">No team members registered yet. Add one above to issue an invite.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = teamMembersCache.map(m => `
+        <tr>
+          <td><strong>${m.name}</strong><br/><span style="font-size:0.75rem; color:#94a3b8;">${m.email}</span></td>
+          <td><span class="badge-ok">${m.access_role}</span><br/><span style="font-size:0.74rem; color:#94a3b8;">${m.membership_tier}</span></td>
+          <td>${m.position || "—"}<br/><span style="font-size:0.74rem; color:#94a3b8;">${m.subteam || "General"}</span></td>
+          <td><strong>${m.clearance_level}</strong><br/><span style="font-size:0.74rem; color:${m.background_screened ? "#34d399" : "#fbbf24"};">${m.background_screened ? "✓ Screened" : "Pending Screening"}</span></td>
+          <td>${m.totp_enrolled ? `<span class="badge-ok">2FA Enrolled</span>` : (m.invite_token ? `<span style="color:#fbbf24; font-size:0.76rem;">Invite Pending</span>` : `<span style="color:#94a3b8; font-size:0.76rem;">Not Invited</span>`)}</td>
+          <td>
+            <label class="access-switch" title="Toggle Active / Revoked Access">
+              <input type="checkbox" ${m.active_access ? "checked" : ""} onchange="handleAccessSlider('${m.id}', this.checked)" />
+              <span class="access-slider"></span>
+            </label>
+            <div style="font-size:0.7rem; color:${m.active_access ? "#34d399" : "#f87171"}; margin-top:0.2rem;">
+              ${m.active_access ? "ACTIVE" : "REVOKED"}
+            </div>
+          </td>
+          <td>
+            <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+              <button type="button" onclick="sendMemberInvite('${m.id}')" style="padding:0.25rem 0.5rem; font-size:0.74rem;">Send Invite</button>
+              <button type="button" onclick="editTeamMember('${m.id}')" style="padding:0.25rem 0.5rem; font-size:0.74rem; background:#334155;">Edit</button>
+            </div>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    document.getElementById("teamMemberForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const idVal = document.getElementById("tmId").value;
+      const projVal = document.getElementById("tmProjectScope").value;
+      try {
+        await invoke("upsert_team_member", {
+          id: idVal ? idVal : null,
+          projectId: projVal ? projVal : null,
+          name: document.getElementById("tmName").value,
+          email: document.getElementById("tmEmail").value,
+          accessRole: document.getElementById("tmRole").value,
+          position: document.getElementById("tmPosition").value,
+          membershipTier: document.getElementById("tmTier").value,
+          availability: document.getElementById("tmAvailability").value,
+          subteam: document.getElementById("tmSubteam").value,
+          responsibilities: document.getElementById("tmResponsibilities").value,
+          preferredContact: document.getElementById("tmContact").value,
+          manager: document.getElementById("tmManager").value,
+          organization: document.getElementById("tmOrg").value,
+          globalPrefs: {
+            time_zone: document.getElementById("tmTimezone").value,
+            working_hours: "",
+            preferred_language: document.getElementById("tmLang").value,
+            accessibility_needs: "",
+            bandwidth_mode: document.getElementById("tmBandwidth").value,
+            communication_style: document.getElementById("tmCommStyle").value
+          },
+          backgroundScreened: document.getElementById("tmScreened").checked,
+          clearanceLevel: document.getElementById("tmClearance").value
+        });
+        resetTeamForm();
+        await refreshTeamDirectory();
+      } catch (err) {
+        alert(`Save Team Member Error: ${err}`);
+      }
+    });
+
+    document.getElementById("btnResetTeamForm")?.addEventListener("click", resetTeamForm);
+    document.getElementById("btnRefreshTeam")?.addEventListener("click", refreshTeamDirectory);
+
   </script>
 </body>
 </html>

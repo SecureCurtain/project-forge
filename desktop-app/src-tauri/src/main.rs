@@ -10,21 +10,23 @@ use shared_core::{
         compute_chained_hash, load_encrypted_json, load_or_init_vault_key, save_encrypted_json,
         sha256_digest,verify_chained_hash,
     },
-    models::{
-        AttachedAddon, FrameworkSubtype, ProjectConfig, ProjectTask, ReviewerRole,
-        ReviewerSignature, ShareholderTicket, TaskPriority, TicketQuery, TicketStatus,
+        models::{
+        AccessRole, AttachedAddon, FrameworkSubtype, GlobalPreferences, MembershipTier,
+        ProjectConfig, ProjectTask, ReviewerRole, ReviewerSignature, SecurityClearance,
+        ShareholderTicket, TaskPriority, TeamMember, TicketQuery, TicketStatus,
     },
 };
+use std::io::{Read, Write};
 use std::net::IpAddr;
 use std::sync::Mutex;
 use std::{
     fs,
     path::{Path, PathBuf},
 };
-use std::io::{Read, Write};
 use tauri::{Manager, State, WindowEvent};
 use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
+use totp_rs::{Builder, Secret};
 use uuid::Uuid;
 
 const HMAC_SECRET_KEY: &[u8] = b"PROJECT_FORGE_LOCAL_TAMPER_GUARD_KEY_V1";
@@ -36,6 +38,7 @@ const VAULT_KEY_FILE: &str = "vault.key";
 const TLS_CERT_FILE: &str = "portal_cert.pem";
 const TLS_KEY_FILE: &str = "portal_key.pem";
 const USERS_FILE: &str = "users_vault.json";
+const TEAM_FILE: &str = "team_directory.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct UserAccount {
@@ -45,6 +48,10 @@ struct UserAccount {
     role: String,
     must_change_password: bool,
     active: bool,
+    #[serde(default)]
+    totp_secret_b32: Option<String>,
+    #[serde(default)]
+    totp_enabled: bool,
 }
 
 #[derive(Serialize)]
@@ -54,6 +61,25 @@ pub struct AuthSessionResponse {
     display_name: String,
     role: String,
     must_change_password: bool,
+    totp_required: bool,
+}
+
+fn generate_totp_b32() -> String {
+    Secret::generate().to_base32()
+}
+
+fn verify_totp_code(secret_b32: &str, code: &str) -> bool {
+    let clean_code = code.trim().replace(' ', "");
+    if clean_code.len() != 6 {
+        return false;
+    }
+    let Ok(secret) = Secret::try_from_base32(secret_b32.trim()) else {
+        return false;
+    };
+    let Ok(totp) = Builder::new().with_secret(secret).build() else {
+        return false;
+    };
+    totp.check_current(&clean_code).is_some()
 }
 
 fn hash_password(username: &str, password: &str) -> String {
@@ -78,11 +104,14 @@ fn load_or_init_users() -> Result<Vec<UserAccount>, String> {
             role: "Administrator".to_string(),
             must_change_password: true,
             active: true,
+            totp_secret_b32: None,
+            totp_enabled: false,
         });
         save_encrypted_json(path, &users, &key)?;
     }
     Ok(users)
 }
+
 
 fn tls_enabled() -> bool {
     Path::new(TLS_CERT_FILE).exists() && Path::new(TLS_KEY_FILE).exists()
@@ -882,6 +911,287 @@ fn generate_local_tls_cert() -> Result<TlsCertReport, String> {
     })
 }
 
+#[derive(Serialize)]
+pub struct OnboardingInviteResponse {
+    member_id: Uuid,
+    email: String,
+    invite_token: String,
+    totp_secret_b32: String,
+    otpauth_uri: String,
+}
+
+#[tauri::command]
+fn list_team_members() -> Vec<TeamMember> {
+    vault_key()
+        .and_then(|key| load_encrypted_json(Path::new(TEAM_FILE), &key))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn upsert_team_member(
+    id: Option<Uuid>,
+    project_id: Option<Uuid>,
+    name: String,
+    email: String,
+    access_role: AccessRole,
+    position: String,
+    membership_tier: MembershipTier,
+    availability: String,
+    subteam: String,
+    responsibilities: String,
+    preferred_contact: String,
+    manager: String,
+    organization: String,
+    global_prefs: GlobalPreferences,
+    background_screened: bool,
+    clearance_level: SecurityClearance,
+) -> Result<TeamMember, String> {
+    let clean_name = name.trim().to_string();
+    let clean_email = email.trim().to_lowercase();
+    if clean_name.is_empty() || !clean_email.contains('@') {
+        return Err("Valid Full Name and Email Address are required.".into());
+    }
+
+    let key = vault_key()?;
+    let mut members: Vec<TeamMember> = load_encrypted_json(Path::new(TEAM_FILE), &key)?;
+
+    if let Some(target_id) = id {
+        let m = members
+            .iter_mut()
+            .find(|m| m.id == target_id)
+            .ok_or_else(|| "Team member not found.".to_string())?;
+        m.project_id = project_id;
+        m.name = clean_name;
+        m.email = clean_email;
+        m.access_role = access_role;
+        m.position = position.trim().to_string();
+        m.membership_tier = membership_tier;
+        m.availability = availability.trim().to_string();
+        m.subteam = subteam.trim().to_string();
+        m.responsibilities = responsibilities.trim().to_string();
+        m.preferred_contact = preferred_contact.trim().to_string();
+        m.manager = manager.trim().to_string();
+        m.organization = organization.trim().to_string();
+        m.global_prefs = global_prefs;
+        m.background_screened = background_screened;
+        m.clearance_level = clearance_level;
+        let updated = m.clone();
+        save_encrypted_json(Path::new(TEAM_FILE), &members, &key)?;
+        return Ok(updated);
+    }
+
+    if members.iter().any(|m| m.email == clean_email) {
+        return Err(format!("A team member with email '{clean_email}' already exists."));
+    }
+
+    let prev_hash = members
+        .last()
+        .map(|m| m.record_hash.clone())
+        .unwrap_or_else(|| "GENESIS_TEAM_CHAIN".into());
+
+    let mut member = TeamMember {
+        id: Uuid::new_v4(),
+        project_id,
+        name: clean_name,
+        email: clean_email,
+        access_role,
+        position: position.trim().to_string(),
+        membership_tier,
+        availability: availability.trim().to_string(),
+        subteam: subteam.trim().to_string(),
+        responsibilities: responsibilities.trim().to_string(),
+        preferred_contact: preferred_contact.trim().to_string(),
+        manager: manager.trim().to_string(),
+        organization: organization.trim().to_string(),
+        global_prefs,
+        background_screened,
+        clearance_level,
+        active_access: true,
+        invite_token: None,
+        totp_secret_b32: None,
+        totp_enrolled: false,
+        created_at: Utc::now(),
+        record_hash: String::new(),
+    };
+
+    member.record_hash = compute_chained_hash(&prev_hash, &member, HMAC_SECRET_KEY)?;
+    members.push(member.clone());
+    save_encrypted_json(Path::new(TEAM_FILE), &members, &key)?;
+    Ok(member)
+}
+
+#[tauri::command]
+fn generate_member_invite(member_id: Uuid) -> Result<OnboardingInviteResponse, String> {
+    let key = vault_key()?;
+    let mut members: Vec<TeamMember> = load_encrypted_json(Path::new(TEAM_FILE), &key)?;
+    let member = members
+        .iter_mut()
+        .find(|m| m.id == member_id)
+        .ok_or_else(|| "Team member not found.".to_string())?;
+
+    let token = format!(
+        "PF-INV-{}",
+        Uuid::new_v4().to_string()[..8].to_uppercase()
+    );
+    let secret_b32 = generate_totp_b32();
+    let otpauth_uri = format!(
+        "otpauth://totp/ProjectForge:{}?secret={}&issuer=ProjectForge&algorithm=SHA1&digits=6&period=30",
+        member.email, secret_b32
+    );
+
+    member.invite_token = Some(token.clone());
+    member.totp_secret_b32 = Some(secret_b32.clone());
+    member.active_access = true;
+
+    let email = member.email.clone();
+    save_encrypted_json(Path::new(TEAM_FILE), &members, &key)?;
+
+    Ok(OnboardingInviteResponse {
+        member_id,
+        email,
+        invite_token: token,
+        totp_secret_b32: secret_b32,
+        otpauth_uri,
+    })
+}
+
+#[tauri::command]
+fn complete_member_onboarding(
+    email: String,
+    invite_token: String,
+    new_password: String,
+    totp_code: String,
+    state: State<'_, AuthState>,
+) -> Result<AuthSessionResponse, String> {
+    if new_password.trim().len() < 8 {
+        return Err("Password must be at least 8 characters long.".into());
+    }
+
+    let key = vault_key()?;
+    let mut members: Vec<TeamMember> = load_encrypted_json(Path::new(TEAM_FILE), &key)?;
+    let member = members
+        .iter_mut()
+        .find(|m| m.email.eq_ignore_ascii_case(email.trim()))
+        .ok_or_else(|| "No team member found with that email address.".to_string())?;
+
+    if !member.active_access {
+        return Err("Access Revoked: Your invite has been disabled by an administrator.".into());
+    }
+
+    let expected_token = member
+        .invite_token
+        .as_deref()
+        .ok_or_else(|| "No active onboarding invite found for this account.".to_string())?;
+
+    if expected_token != invite_token.trim() {
+        return Err("Invalid onboarding invite token.".into());
+    }
+
+    let secret_b32 = member
+        .totp_secret_b32
+        .as_deref()
+        .ok_or_else(|| "2FA secret missing on invite.".to_string())?;
+
+    if !verify_totp_code(secret_b32, &totp_code) {
+        return Err("Invalid 6-digit authenticator app code. Scan or enter the secret key and try again.".into());
+    }
+
+    member.invite_token = None;
+    member.totp_enrolled = true;
+
+    let role_str = match member.access_role {
+        AccessRole::Viewer => "Viewer",
+        AccessRole::Editor => "Editor",
+        AccessRole::Administrator => "Administrator",
+    }
+    .to_string();
+
+    let mut users = load_or_init_users()?;
+    users.retain(|u| !u.username.eq_ignore_ascii_case(&member.email));
+    users.push(UserAccount {
+        username: member.email.clone(),
+        display_name: member.name.clone(),
+        password_hash: hash_password(&member.email, &new_password),
+        role: role_str.clone(),
+        must_change_password: false,
+        active: true,
+        totp_secret_b32: Some(secret_b32.to_string()),
+        totp_enabled: true,
+    });
+
+    let session = AuthSessionResponse {
+        authenticated: true,
+        username: member.email.clone(),
+        display_name: member.name.clone(),
+        role: role_str,
+        must_change_password: false,
+        totp_required: false,
+    };
+
+    save_encrypted_json(Path::new(TEAM_FILE), &members, &key)?;
+    save_encrypted_json(Path::new(USERS_FILE), &users, &key)?;
+
+    let mut guard = state.current_user.lock().map_err(|e| e.to_string())?;
+    *guard = Some(AuthSessionResponse {
+        authenticated: true,
+        username: session.username.clone(),
+        display_name: session.display_name.clone(),
+        role: session.role.clone(),
+        must_change_password: false,
+        totp_required: false,
+    });
+
+    Ok(session)
+}
+
+#[tauri::command]
+fn toggle_member_access(
+    member_id: Uuid,
+    active_access: bool,
+    reviewer_name: String,
+) -> Result<TeamMember, String> {
+    let key = vault_key()?;
+    let mut members: Vec<TeamMember> = load_encrypted_json(Path::new(TEAM_FILE), &key)?;
+    let member = members
+        .iter_mut()
+        .find(|m| m.id == member_id)
+        .ok_or_else(|| "Team member not found.".to_string())?;
+
+    member.active_access = active_access;
+    let updated = member.clone();
+
+    let mut users = load_or_init_users()?;
+    if let Some(acc) = users
+        .iter_mut()
+        .find(|u| u.username.eq_ignore_ascii_case(&updated.email))
+    {
+        acc.active = active_access;
+    }
+
+    save_encrypted_json(Path::new(TEAM_FILE), &members, &key)?;
+    save_encrypted_json(Path::new(USERS_FILE), &users, &key)?;
+
+    let actor = if reviewer_name.trim().len() >= 2 {
+        reviewer_name.trim().to_string()
+    } else {
+        "System Administrator".to_string()
+    };
+
+    let _ = record_reviewer_signature(
+        actor,
+        ReviewerRole::SecurityOfficer,
+        if active_access {
+            "ACCESS_GRANTED".to_string()
+        } else {
+            "ACCESS_REVOKED".to_string()
+        },
+        updated.email.clone(),
+        Some(format!("{} access set to {}", updated.name, active_access)),
+    );
+
+    Ok(updated)
+}
+
 pub struct AuthState {
     pub current_user: Mutex<Option<AuthSessionResponse>>,
 }
@@ -890,10 +1200,11 @@ pub struct AuthState {
 fn login_user(
     username: String,
     password: String,
+    totp_code: Option<String>,
     state: State<'_, AuthState>,
 ) -> Result<AuthSessionResponse, String> {
     let uname = username.trim();
-       if uname.is_empty() || password.is_empty() {
+    if uname.is_empty() || password.is_empty() {
         return Err("Username and password are required.".into());
     }
 
@@ -904,13 +1215,34 @@ fn login_user(
             u.username.eq_ignore_ascii_case(uname) || u.display_name.eq_ignore_ascii_case(uname)
         })
         .ok_or_else(|| "Invalid username or password.".to_string())?;
- if !account.active {
-        return Err("This account has been disabled by an administrator.".into());
+
+    if !account.active {
+        return Err("Access Revoked: This account has been disabled by an administrator.".into());
     }
 
     let candidate_hash = hash_password(&account.username, &password);
     if candidate_hash != account.password_hash {
         return Err("Invalid username or password.".to_string());
+    }
+
+    if account.totp_enabled {
+        let Some(ref code) = totp_code.filter(|c| !c.trim().is_empty()) else {
+            return Ok(AuthSessionResponse {
+                authenticated: false,
+                username: account.username.clone(),
+                display_name: account.display_name.clone(),
+                role: account.role.clone(),
+                must_change_password: account.must_change_password,
+                totp_required: true,
+            });
+        };
+        let secret = account
+            .totp_secret_b32
+            .as_deref()
+            .ok_or_else(|| "2FA configuration missing on account.".to_string())?;
+        if !verify_totp_code(secret, code) {
+            return Err("Invalid 6-digit authenticator code.".into());
+        }
     }
 
     let session = AuthSessionResponse {
@@ -919,6 +1251,7 @@ fn login_user(
         display_name: account.display_name.clone(),
         role: account.role.clone(),
         must_change_password: account.must_change_password,
+        totp_required: false,
     };
 
     if !account.must_change_password {
@@ -929,6 +1262,7 @@ fn login_user(
             display_name: account.display_name.clone(),
             role: account.role.clone(),
             must_change_password: false,
+            totp_required: false,
         });
     }
 
@@ -975,6 +1309,7 @@ fn change_own_password(
         display_name: account.display_name.clone(),
         role: account.role.clone(),
         must_change_password: false,
+        totp_required: false,
     };
 
     save_encrypted_json(Path::new(USERS_FILE), &users, &key)?;
@@ -986,6 +1321,7 @@ fn change_own_password(
         display_name: session.display_name.clone(),
         role: session.role.clone(),
         must_change_password: false,
+        totp_required: false,
     });
 
     Ok(session)
@@ -1110,7 +1446,12 @@ fn main() {
             generate_local_tls_cert,
             login_user,
             change_own_password,
-            logout_user
+            logout_user,
+            list_team_members,
+            upsert_team_member,
+            generate_member_invite,
+            complete_member_onboarding,
+            toggle_member_access
         ])
         .run(tauri::generate_context!())
         .expect("error while running Project Forge desktop application");
